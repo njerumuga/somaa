@@ -83,6 +83,65 @@ The Phase 1 dashboard modules use the core tables above and the extensions in
 
 Dashboard APIs derive `school_id` from the authenticated user's trusted `app_metadata`; clients do not supply tenant IDs. The students, assessment, and fee APIs are under `/api/dashboard/{students,exams,fees}`. Assessment entry stores `exam_type = 'end_term'`, calculates `cbc_level` from `raw_score` using the shared CBC helper, and validates every learner against the selected tenant stream. Report-card data is served by `/api/dashboard/exams/reports`; whole-stream ranking is calculated before optionally selecting one learner, and the dashboard renders print-ready branded cards with browser print styles.
 
+## 3.6 Phase 2 Admissions, Payments & Communications
+Apply `supabase/migrations/0004_phase_two_fintech_comms.sql` after migrations
+`0001` through `0003`. It adds tenant-scoped `admissions_applications`,
+`school_gateways`, `stk_requests`, and `sms_logs` tables, RLS policies, a private
+`admission-documents` Storage bucket, and service-role-only transactional RPCs.
+`approve_admission` locks the application and school, upserts a normalized
+guardian, assigns an admission number, enrolls the learner in a matching stream,
+creates the active-term invoice from the day-learner fee structure, and marks
+the application approved in one transaction. Admin review APIs validate the
+staff tenant context before using the service role; applicant consent is
+required, and uploaded birth certificates are private and accessed through
+short-lived signed URLs.
+
+Admissions are submitted at `/sites/{tenant}/admissions`, reviewed at
+`/dashboard/admissions`, and approved through `approve_admission`. Gateway
+credentials are stored per school; only that school's `admin` and `bursar`
+roles can access the table through RLS. The dashboard settings API rechecks
+those roles before service-role access. Configure a public HTTPS worker URL and
+a separate webhook secret before using the C2B URL registration action.
+
+The web app starts STK requests at `POST /api/payments/stk-push`; the Hono
+worker receives callbacks at `POST /webhooks/mpesa/stk-callback`. C2B
+validation and confirmation arrive at `POST /webhooks/mpesa/validation` and
+`POST /webhooks/mpesa/confirmation`. Registered callback URLs carry the
+`DARAJA_WEBHOOK_SECRET` query token. C2B confirmations use Redis
+`SET ... NX EX` locks and database RPC `process_mpesa_c2b_payment`, whose unique
+`fee_payments.trans_id` insert and invoice balance update execute atomically.
+Unknown admission references are retained as unreconciled payments for the
+tenant's `/dashboard/fees/suspense` workflow. STK callbacks use
+`process_mpesa_stk_payment` to verify the pending request, receipt, amount, and
+invoice before crediting the ledger.
+
+Daraja OAuth credentials are read from the tenant's `school_gateways` record;
+access tokens are cached in Redis for 3500 seconds. `mpesa_env` selects
+`sandbox.safaricom.co.ke` or `api.safaricom.co.ke`. The worker enqueues fee
+receipts and arrears reminders in BullMQ's `sms-queue`; delivery uses each
+school's Africa's Talking credentials and persists delivery state in
+`sms_logs`. The web app authenticates its internal worker requests with
+`WORKER_INTERNAL_TOKEN`.
+
+Required deployment configuration:
+- Web and worker: `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`),
+  `SUPABASE_SERVICE_ROLE_KEY`, and `REDIS_URL`.
+- Web: `WORKER_INTERNAL_URL` and `WORKER_INTERNAL_TOKEN`.
+- Worker: `WORKER_INTERNAL_TOKEN` and `DARAJA_WEBHOOK_SECRET`.
+- Daraja URL registration: `WORKER_PUBLIC_URL` must be a publicly reachable
+  HTTPS base URL, and the same `DARAJA_WEBHOOK_SECRET` must be configured on
+  the worker.
+- Each school must enter its own Daraja and Africa's Talking credentials in
+  `/dashboard/settings`; do not put provider credentials in client-exposed
+  environment variables.
+
+Public admissions rate limiting and worker queues require Redis availability.
+Deploy the worker as a separate long-running service and expose only the
+necessary webhook endpoints publicly; protect `/internal/*` with the shared
+internal token. Applying the migration, configuring real provider credentials,
+registering the Daraja URLs, and deploying the worker are deployment steps not
+performed by the application build.
+
 ---
 
 ## 4. External API & Webhook Specifications (`apps/worker`)

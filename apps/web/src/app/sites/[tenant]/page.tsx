@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { z } from 'zod';
 import { createPublicSupabaseClient } from '../../../lib/supabase';
+import { PublicFeePaymentWidget } from './public-fee-payment-widget';
 
 interface SchoolWebsite {
   name: string;
@@ -137,12 +138,6 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
   const accent = isHexColor(school.theme_colors?.accent)
     ? school.theme_colors.accent
     : '#D97706';
-  const contactHref = school.email
-    ? `mailto:${school.email}`
-    : school.phone
-      ? `tel:${school.phone}`
-      : null;
-
   return (
     <main className="min-h-screen bg-white" style={{ color: secondary }}>
       <header className="border-b border-slate-200">
@@ -165,13 +160,13 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
             )}
             <span className="text-lg font-bold">{school.name}</span>
           </a>
-          {sections.admissions && contactHref && (
+          {sections.admissions && (
             <a
-              href={contactHref}
+              href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
               className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
               style={{ backgroundColor: primary }}
             >
-              Admissions
+              Apply for admission
             </a>
           )}
         </div>
@@ -197,13 +192,13 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
                 {school.motto}
               </p>
             )}
-            {sections.admissions && contactHref && (
+            {sections.admissions && (
               <a
-                href={contactHref}
+                href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
                 className="mt-8 inline-flex rounded-lg px-6 py-3 font-semibold text-white"
                 style={{ backgroundColor: primary }}
               >
-                Get in touch
+                Apply now
               </a>
             )}
           </section>
@@ -237,20 +232,19 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
             </section>
           )}
           {sections.fee_downloads && (
-            <section className="rounded-2xl border border-slate-200 p-6">
-              <h2 className="text-lg font-bold">Fee information</h2>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                Contact the school office to request the current fee structure.
-              </p>
-            </section>
+            <PublicFeePaymentWidget schoolSlug={school.slug} primaryColor={primary} />
           )}
           {sections.admissions && (
             <section className="rounded-2xl border border-slate-200 p-6">
               <h2 className="text-lg font-bold">Admissions</h2>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                Contact us to enquire about admission requirements and
-                availability.
-              </p>
+              <p className="mt-3 text-sm leading-6 text-slate-600">Submit an online application for {school.name}.</p>
+              <a
+                href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
+                className="mt-4 inline-flex rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
+                style={{ backgroundColor: primary }}
+              >
+                Start application
+              </a>
             </section>
           )}
         </div>

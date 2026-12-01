@@ -96,7 +96,7 @@ export async function GET(request: Request) {
     learnerIds.length > 0
       ? await supabase
           .from('learners')
-          .select('id, admission_number, first_name, last_name, boarding_status, stream_id')
+          .select('id, admission_number, first_name, last_name, boarding_status, stream_id, guardian_id')
           .eq('school_id', staff.schoolId)
           .in('id', learnerIds)
       : { data: [], error: null };
@@ -105,11 +105,32 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Could not load learners for the fee ledger.' }, { status: 500 });
   }
 
+  const guardianIds = [...new Set(learnersResult.data.flatMap((learner) => learner.guardian_id ? [learner.guardian_id] : []))];
+  const guardiansResult =
+    guardianIds.length > 0
+      ? await supabase
+          .from('guardians')
+          .select('id, phone_e164')
+          .eq('school_id', staff.schoolId)
+          .in('id', guardianIds)
+      : { data: [], error: null };
+  if (guardiansResult.error) {
+    console.error('Fee guardian contacts load failed:', guardiansResult.error.message);
+    return NextResponse.json({ error: 'Could not load guardian contact details.' }, { status: 500 });
+  }
+
   const streamById = new Map(streamsResult.data.map((stream) => [stream.id, stream] as const));
+  const guardianById = new Map(guardiansResult.data.map((guardian) => [guardian.id, guardian] as const));
   const learnerById = new Map(
     learnersResult.data.map((learner) => [
       learner.id,
-      { ...learner, stream: streamById.get(learner.stream_id) ?? null },
+      {
+        ...learner,
+        stream: streamById.get(learner.stream_id) ?? null,
+        guardian_phone: learner.guardian_id
+          ? guardianById.get(learner.guardian_id)?.phone_e164 ?? null
+          : null,
+      },
     ] as const),
   );
   const invoices = invoicesResult.data.map((invoice) => ({

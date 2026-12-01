@@ -140,6 +140,27 @@ export interface FeeStructure {
   amount: number;
 }
 
+export const admissionApplicationSchema = z.object({
+  applicant_first_name: z.string().trim().min(1).max(120),
+  applicant_last_name: z.string().trim().min(1).max(120),
+  dob: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }, 'Enter a valid date of birth.')
+    .refine((value) => value <= new Date().toISOString().slice(0, 10), 'Date of birth cannot be in the future.'),
+  gender: z.enum(['M', 'F']),
+  target_grade: z.string().trim().min(1).max(80),
+  guardian_name: z.string().trim().min(1).max(120),
+  guardian_phone: z.string().trim().min(8).max(24),
+  previous_school: z.string().trim().max(160).optional().default(''),
+  consent_given: z.literal(true),
+});
+
+export type AdmissionApplicationInput = z.infer<typeof admissionApplicationSchema>;
+
 const RESERVED_SCHOOL_SLUGS = new Set([
   'admin',
   'api',

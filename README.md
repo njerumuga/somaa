@@ -40,3 +40,31 @@ migrations. The dashboard includes learner and stream management at
 manual receipts at `/dashboard/fees`. These modules use tenant-scoped server
 APIs and transactional database functions for learner imports and fee ledger
 updates.
+
+## Phase 2 Admissions, M-Pesa & SMS
+Apply `supabase/migrations/0004_phase_two_fintech_comms.sql` after the Phase 1
+migrations. It creates the admissions and gateway tables, RLS policies,
+transactional payment/admission RPCs, and the private `admission-documents`
+Storage bucket. Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`REDIS_URL`, `WORKER_INTERNAL_URL`, and a long random `WORKER_INTERNAL_TOKEN`
+for the web app and worker. The worker also requires the same
+`WORKER_INTERNAL_TOKEN` and a separate long random `DARAJA_WEBHOOK_SECRET`.
+For C2B URL registration, set `WORKER_PUBLIC_URL` to the worker's public HTTPS
+base URL.
+
+Run the Hono/BullMQ worker separately with `npm run dev --workspace=apps/worker`
+for local development, or build and start it with
+`npm run build --workspace=apps/worker` and `npm run start --workspace=apps/worker`.
+Redis must be reachable by both web and worker. Schools configure their own
+Daraja and Africa's Talking credentials at `/dashboard/settings`; credentials
+are stored server-side and must not be added to public environment variables.
+The public application form is at `/sites/{tenant}/admissions`, and staff
+review applications at `/dashboard/admissions`. Fee payments and unmatched
+references are managed from `/dashboard/fees` and
+`/dashboard/fees/suspense`.
+
+In production, use HTTPS for the public worker endpoint, provision the worker
+with secure secret values, and register the C2B URLs from the school's settings
+page after the school has saved its Daraja credentials. Migration application,
+Redis provisioning, provider credentials, and provider-side callback
+registration are operational prerequisites and are not performed by the build.

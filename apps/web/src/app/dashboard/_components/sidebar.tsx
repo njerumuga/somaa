@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Globe,
   LogOut,
+  Settings,
   Wallet,
   Users,
 } from 'lucide-react';
@@ -19,8 +20,11 @@ const navigation = [
   { href: '/dashboard', label: 'Overview', icon: ChartNoAxesCombined, roles: [] as StaffRole[] },
   { href: '/dashboard/website', label: 'Website Builder', icon: Globe, roles: ['admin'] as StaffRole[] },
   { href: '/dashboard/students', label: 'Students & Streams', icon: Users, roles: ['admin', 'principal'] as StaffRole[] },
+  { href: '/dashboard/admissions', label: 'Admissions', icon: ClipboardList, roles: ['admin', 'principal'] as StaffRole[] },
   { href: '/dashboard/exams', label: 'Exams & CBC', icon: BookOpenCheck, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
   { href: '/dashboard/fees', label: 'Fee Ledger', icon: Wallet, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
+  { href: '/dashboard/fees/suspense', label: 'M-Pesa Suspense', icon: Wallet, roles: ['admin', 'bursar'] as StaffRole[] },
+  { href: '/dashboard/settings', label: 'Gateway Settings', icon: Settings, roles: ['admin', 'bursar'] as StaffRole[] },
 ];
 
 export function DashboardSidebar({ schoolName, role }: { schoolName: string; role: StaffRole }) {

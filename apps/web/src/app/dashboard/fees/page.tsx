@@ -1,6 +1,8 @@
 'use client';
 
 import { LoaderCircle, Plus, ReceiptText, RefreshCw, X } from 'lucide-react';
+import { Send } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface Term {
@@ -30,6 +32,7 @@ interface Learner {
   last_name: string;
   boarding_status: 'day' | 'boarding';
   stream_id: string;
+  guardian_phone: string | null;
   stream: Stream | null;
 }
 
@@ -92,12 +95,17 @@ export default function FeesPage() {
   const [savingStructure, setSavingStructure] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [savingReceipt, setSavingReceipt] = useState(false);
+  const [sendingStk, setSendingStk] = useState(false);
+  const [sendingReminders, setSendingReminders] = useState(false);
+  const [reminderCampaignId, setReminderCampaignId] = useState('');
   const [gradeLevel, setGradeLevel] = useState('');
   const [boardingStatus, setBoardingStatus] = useState<'day' | 'boarding'>('day');
   const [amount, setAmount] = useState('');
   const [search, setSearch] = useState('');
   const [streamFilter, setStreamFilter] = useState('');
   const [receiptInvoice, setReceiptInvoice] = useState<ReceiptInvoice | null>(null);
+  const [stkInvoice, setStkInvoice] = useState<Invoice | null>(null);
+  const [stkPhone, setStkPhone] = useState('');
   const [receiptAmount, setReceiptAmount] = useState('');
   const [receiptMethod, setReceiptMethod] = useState<'cash' | 'bank' | 'mpesa_c2b'>('cash');
   const [receiptReference, setReceiptReference] = useState('');
@@ -252,6 +260,59 @@ export default function FeesPage() {
     }
   }
 
+  function openStkPrompt(invoice: Invoice) {
+    setStkInvoice(invoice);
+    setStkPhone(invoice.learner?.guardian_phone ?? '');
+    setError('');
+  }
+
+  async function sendStkPrompt(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!stkInvoice) return;
+    setSendingStk(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/payments/stk-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audience: 'staff', invoiceId: stkInvoice.id, phone: stkPhone.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not send the M-Pesa prompt.');
+      setStkInvoice(null);
+      setNotice('M-Pesa prompt sent. Ask the payer to complete it on their phone.');
+    } catch (stkError: unknown) {
+      setError(stkError instanceof Error ? stkError.message : 'Could not send the M-Pesa prompt.');
+    } finally {
+      setSendingStk(false);
+    }
+  }
+
+  async function sendArrearsReminders() {
+    if (!termId || !window.confirm('Queue SMS arrears reminders for guardians with outstanding balances in this term?')) return;
+    const campaignId = reminderCampaignId || crypto.randomUUID();
+    setReminderCampaignId(campaignId);
+    setSendingReminders(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/fees/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ termId, campaignId }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not queue fee reminders.');
+      setReminderCampaignId('');
+      setNotice(`${result.queued} fee reminder${result.queued === 1 ? '' : 's'} queued${result.skipped ? `; ${result.skipped} invoice(s) had no guardian phone` : ''}.`);
+    } catch (reminderError: unknown) {
+      setError(reminderError instanceof Error ? reminderError.message : 'Could not queue fee reminders.');
+    } finally {
+      setSendingReminders(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -380,14 +441,30 @@ export default function FeesPage() {
                 <h2 className="font-bold text-[#0F172A]">Learner invoices</h2>
                 <p className="mt-1 text-sm text-slate-500">Generate invoices for active learners using their grade and boarding status.</p>
               </div>
-              <button
-                onClick={generateInvoices}
-                disabled={!activeTerm || generating || workspace.streams.length === 0}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#D97706] px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-              >
-                {generating ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
-                {generating ? 'Generating…' : 'Generate term invoices'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/dashboard/fees/suspense"
+                  className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  M-Pesa suspense
+                </Link>
+                <button
+                  onClick={sendArrearsReminders}
+                  disabled={sendingReminders || !workspace.invoices.some((invoice) => Number(invoice.balance) > 0)}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[#065F46] px-3 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-50"
+                >
+                  {sendingReminders ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
+                  {sendingReminders ? 'Queuing…' : 'Send arrears SMS'}
+                </button>
+                <button
+                  onClick={generateInvoices}
+                  disabled={!activeTerm || generating || workspace.streams.length === 0}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#D97706] px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {generating ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+                  {generating ? 'Generating…' : 'Generate term invoices'}
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-3 p-5 md:grid-cols-[1fr_16rem]">
@@ -446,12 +523,21 @@ export default function FeesPage() {
                           }`}>{invoice.status}</span>
                         </td>
                         <td className="whitespace-nowrap px-5 py-3 text-right">
-                          <button
-                            onClick={() => openReceipt(invoice)}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] hover:bg-emerald-50"
-                          >
-                            <ReceiptText size={14} /> Record receipt
-                          </button>
+                          <div className="inline-flex gap-2">
+                            <button
+                              onClick={() => openStkPrompt(invoice)}
+                              disabled={Number(invoice.balance) <= 0}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-50"
+                            >
+                              <Send size={14} /> Send STK
+                            </button>
+                            <button
+                              onClick={() => openReceipt(invoice)}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <ReceiptText size={14} /> Record receipt
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -550,6 +636,55 @@ export default function FeesPage() {
                 <button type="submit" disabled={savingReceipt} className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                   {savingReceipt && <LoaderCircle size={16} className="animate-spin" />}
                   {savingReceipt ? 'Saving…' : 'Save receipt'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+      {stkInvoice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !sendingStk) setStkInvoice(null);
+          }}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="stk-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="stk-title" className="text-lg font-bold text-[#0F172A]">Send M-Pesa payment prompt</h2>
+                <p className="mt-1 text-sm text-slate-500">{learnerLabel(stkInvoice.learner)}</p>
+              </div>
+              <button type="button" aria-label="Close dialog" disabled={sendingStk} onClick={() => setStkInvoice(null)} className="rounded-md p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
+                <X size={20} />
+              </button>
+            </div>
+            <form className="mt-5 space-y-4" onSubmit={sendStkPrompt}>
+              <label className="block text-sm font-medium text-slate-700">
+                Kenyan mobile number
+                <input
+                  className={fieldClass}
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="+254 7XX XXX XXX"
+                  maxLength={24}
+                  required
+                  value={stkPhone}
+                  onChange={(event) => setStkPhone(event.target.value)}
+                />
+              </label>
+              <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+                M-Pesa will request <strong>{formatKes(stkInvoice.balance)}</strong>, the invoice&apos;s current full balance.
+              </p>
+              {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+              <div className="flex justify-end gap-3">
+                <button type="button" onClick={() => setStkInvoice(null)} disabled={sendingStk} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50">
+                  Cancel
+                </button>
+                <button type="submit" disabled={sendingStk} className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+                  {sendingStk && <LoaderCircle size={16} className="animate-spin" />}
+                  {sendingStk ? 'Sending…' : 'Send prompt'}
                 </button>
               </div>
             </form>
