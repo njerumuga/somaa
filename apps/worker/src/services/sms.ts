@@ -22,6 +22,17 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 400) : 'SMS delivery failed.';
 }
 
+async function markOverdueLoanNotified(schoolId: string, purpose: string, dedupeKey: string | null) {
+  if (purpose !== 'library_overdue_reminder' || !dedupeKey?.startsWith('library-overdue:')) return;
+  const { error } = await getSupabaseAdmin()
+    .from('library_loans')
+    .update({ overdue_sms_sent: true })
+    .eq('school_id', schoolId)
+    .eq('id', dedupeKey.slice('library-overdue:'.length))
+    .eq('overdue_sms_sent', false);
+  if (error) throw new Error(`SMS was sent but overdue loan status could not be updated: ${error.message}`);
+}
+
 export async function queueSmsMessage(input: SmsMessage): Promise<string> {
   const phone = normalizeKenyanPhone(input.recipientPhone);
   if (!phone) throw new Error('SMS recipient must be a valid Kenyan mobile number.');
@@ -60,7 +71,10 @@ export async function queueSmsMessage(input: SmsMessage): Promise<string> {
         .maybeSingle();
   if (logResult.error) throw new Error(`Could not load SMS delivery log: ${logResult.error.message}`);
   if (!logResult.data) throw new Error('SMS delivery log was not created.');
-  if (logResult.data.status === 'sent') return logResult.data.id;
+  if (logResult.data.status === 'sent') {
+    await markOverdueLoanNotified(input.schoolId, input.purpose, input.dedupeKey);
+    return logResult.data.id;
+  }
 
   const queue = getSmsQueue();
   const jobId = `sms-${logResult.data.id}`;
@@ -95,14 +109,18 @@ export async function sendSmsLog(job: SmsJobData): Promise<void> {
   const supabase = getSupabaseAdmin();
   const { data: log, error: logError } = await supabase
     .from('sms_logs')
-    .select('id, school_id, recipient_phone, message_body, status')
+    .select('id, school_id, recipient_phone, message_body, purpose, dedupe_key, status')
     .eq('id', job.logId)
     .single();
   if (logError || !log) {
     throw new Error(`Could not load SMS log ${job.logId}: ${logError?.message ?? 'not found'}`);
   }
-  if (log.status === 'sent') return;
+  if (log.status === 'sent') {
+    await markOverdueLoanNotified(log.school_id, log.purpose, log.dedupe_key);
+    return;
+  }
 
+  let deliveryLogged = false;
   try {
     const { data: gateway, error: gatewayError } = await supabase
       .from('school_gateways')
@@ -170,7 +188,10 @@ export async function sendSmsLog(job: SmsJobData): Promise<void> {
       })
       .eq('id', log.id);
     if (updateError) throw new Error(`SMS was sent but its delivery log could not be updated: ${updateError.message}`);
+    deliveryLogged = true;
+    await markOverdueLoanNotified(log.school_id, log.purpose, log.dedupe_key);
   } catch (error: unknown) {
+    if (deliveryLogged) throw error;
     const { error: updateError } = await supabase
       .from('sms_logs')
       .update({

@@ -4,6 +4,14 @@ import Link from 'next/link';
 import { LoaderCircle, Save } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { scoreToCBCLevel, subjectCodeFromName } from '@somaa/shared';
+import {
+  cacheAssessmentMarks,
+  cacheClassroomContext,
+  cacheClassroomRoster,
+  saveAssessmentsOffline,
+  somaaOfflineDb,
+  syncPendingClassroomRecords,
+} from '../../../lib/offline-db';
 
 interface Term {
   id: string;
@@ -50,6 +58,8 @@ export default function ExamsPage() {
   const [subjectName, setSubjectName] = useState('');
   const [learners, setLearners] = useState<Learner[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [schoolId, setSchoolId] = useState('');
+  const [online, setOnline] = useState(true);
   const [draftMarks, setDraftMarks] = useState<Record<string, DraftMark>>({});
   const [loadingFilters, setLoadingFilters] = useState(true);
   const [loadingMarks, setLoadingMarks] = useState(false);
@@ -64,13 +74,35 @@ export default function ExamsPage() {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not load assessment filters.');
         if (!active) return;
+        setSchoolId(result.schoolId);
+        window.localStorage.setItem('somaa-active-school-id', result.schoolId);
         setTerms(result.terms);
         setStreams(result.streams);
+        await cacheClassroomContext({
+          school_id: result.schoolId,
+          terms: result.terms,
+          streams: result.streams,
+        });
         const activeTerm = result.terms.find((term: Term) => term.is_current) ?? result.terms[0];
         if (activeTerm) setTermId(activeTerm.id);
       })
-      .catch((loadError: unknown) => {
-        if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load filters.');
+      .catch(async (loadError: unknown) => {
+        if (!active) return;
+        const cachedSchoolId = !navigator.onLine
+          ? window.localStorage.getItem('somaa-active-school-id') ?? ''
+          : '';
+        const cached = cachedSchoolId
+          ? await somaaOfflineDb.classroom_contexts.get(cachedSchoolId)
+          : undefined;
+        if (cached) {
+          setSchoolId(cached.school_id);
+          setTerms(cached.terms);
+          setStreams(cached.streams);
+          const current = cached.terms.find((term) => term.is_current) ?? cached.terms[0];
+          if (current) setTermId(current.id);
+        } else {
+          setError(loadError instanceof Error ? loadError.message : 'Could not load filters.');
+        }
       })
       .finally(() => {
         if (active) setLoadingFilters(false);
@@ -80,6 +112,41 @@ export default function ExamsPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const updateConnection = () => setOnline(navigator.onLine);
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
+    updateConnection();
+    return () => {
+      window.removeEventListener('online', updateConnection);
+      window.removeEventListener('offline', updateConnection);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!online || !schoolId) return;
+    let active = true;
+    void syncPendingClassroomRecords(schoolId)
+      .then(async (count) => {
+        if (!active || count === 0 || !termId || !streamId) return;
+        const response = await fetch(
+          `/api/dashboard/exams?termId=${encodeURIComponent(termId)}&streamId=${encodeURIComponent(streamId)}`,
+        );
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not refresh synced marks.');
+        if (active) {
+          setAssessments(result.assessments);
+          setNotice(`${count} offline mark${count === 1 ? '' : 's'} synced.`);
+        }
+      })
+      .catch((syncError: unknown) => {
+        if (active) setError(syncError instanceof Error ? syncError.message : 'Could not sync offline marks.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [online, schoolId, streamId, termId]);
 
   useEffect(() => {
     if (!termId || !streamId) {
@@ -100,10 +167,58 @@ export default function ExamsPage() {
           setLearners(result.learners);
           setAssessments(result.assessments);
           setDraftMarks({});
+          setSchoolId(result.schoolId);
+          window.localStorage.setItem('somaa-active-school-id', result.schoolId);
+          const stream = result.streams.find((item: Stream) => item.id === streamId);
+          if (stream) {
+            await cacheClassroomRoster({
+              school_id: result.schoolId,
+              stream_id: streamId,
+              grade_level: stream.grade_level,
+              stream_name: stream.stream_name,
+              learners: result.learners,
+            });
+          }
+          const grouped = new Map<string, Assessment[]>();
+          for (const assessment of result.assessments as Assessment[]) {
+            const group = grouped.get(assessment.subject_code) ?? [];
+            group.push(assessment);
+            grouped.set(assessment.subject_code, group);
+          }
+          for (const [code, marks] of grouped) {
+            await cacheAssessmentMarks({
+              schoolId: result.schoolId,
+              termId,
+              streamId,
+              subjectCode: code,
+              subjectName: marks[0]?.subject_name ?? code,
+              marks,
+            });
+          }
         }
       })
-      .catch((loadError: unknown) => {
-        if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load marks.');
+      .catch(async (loadError: unknown) => {
+        if (!active) return;
+        if (!navigator.onLine && schoolId) {
+          const cachedRoster = await somaaOfflineDb.classroom_rosters.get(`${schoolId}:${streamId}`);
+          const cachedMarks = await somaaOfflineDb.offline_assessments
+            .where('[school_id+term_id+stream_id]')
+            .equals([schoolId, termId, streamId])
+            .toArray();
+          if (cachedRoster) {
+            setLearners(cachedRoster.learners);
+            setAssessments(cachedMarks.map((mark) => ({
+              learner_id: mark.learner_id,
+              subject_code: mark.subject_code,
+              subject_name: mark.subject_name,
+              raw_score: mark.score,
+              cbc_level: mark.score === null ? null : scoreToCBCLevel(mark.score),
+              teacher_remarks: mark.teacher_remarks,
+            })));
+            return;
+          }
+        }
+        setError(loadError instanceof Error ? loadError.message : 'Could not load marks.');
       })
       .finally(() => {
         if (active) setLoadingMarks(false);
@@ -112,7 +227,7 @@ export default function ExamsPage() {
     return () => {
       active = false;
     };
-  }, [termId, streamId]);
+  }, [schoolId, termId, streamId]);
 
   const subjects = useMemo(() => {
     const distinct = new Map<string, string>();
@@ -139,7 +254,7 @@ export default function ExamsPage() {
   }
 
   async function saveMarks() {
-    if (!termId || !streamId || !subjectName.trim()) {
+    if (!schoolId || !termId || !streamId || !subjectName.trim()) {
       setError('Choose a term and stream, then enter a subject.');
       return;
     }
@@ -163,22 +278,47 @@ export default function ExamsPage() {
         throw new Error('Marks must be valid numbers from 0 to 100.');
       }
 
-      const response = await fetch('/api/dashboard/exams', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ termId, streamId, subjectName: subjectName.trim(), marks }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not save marks.');
-      setNotice(`${result.saved} learner mark${result.saved === 1 ? '' : 's'} saved.`);
+      await saveAssessmentsOffline(marks.map((mark) => ({
+        school_id: schoolId,
+        term_id: termId,
+        stream_id: streamId,
+        learner_id: mark.learnerId,
+        subject_code: subjectCode,
+        subject_name: subjectName.trim(),
+        score: mark.score,
+        teacher_remarks: mark.teacherRemarks,
+      })));
+      const localMarks: Assessment[] = marks.map((mark) => ({
+        learner_id: mark.learnerId,
+        subject_code: subjectCode,
+        subject_name: subjectName.trim(),
+        raw_score: mark.score,
+        cbc_level: mark.score === null ? null : scoreToCBCLevel(mark.score),
+        teacher_remarks: mark.teacherRemarks || null,
+      }));
+      setAssessments((current) => [
+        ...current.filter((assessment) => assessment.subject_code !== subjectCode),
+        ...localMarks,
+      ]);
       setDraftMarks({});
 
-      const refresh = await fetch(
-        `/api/dashboard/exams?termId=${encodeURIComponent(termId)}&streamId=${encodeURIComponent(streamId)}`,
-      );
-      const refreshed = await refresh.json();
-      if (!refresh.ok) throw new Error(refreshed.error || 'Marks saved but could not refresh the grid.');
-      setAssessments(refreshed.assessments);
+      if (!navigator.onLine) {
+        setNotice('Marks saved on this device. They will sync when the connection returns.');
+        return;
+      }
+
+      try {
+        const synced = await syncPendingClassroomRecords(schoolId);
+        const refresh = await fetch(
+          `/api/dashboard/exams?termId=${encodeURIComponent(termId)}&streamId=${encodeURIComponent(streamId)}`,
+        );
+        const refreshed = await refresh.json();
+        if (!refresh.ok) throw new Error(refreshed.error || 'Marks saved but could not refresh the grid.');
+        setAssessments(refreshed.assessments);
+        setNotice(`${synced || marks.length} learner mark${(synced || marks.length) === 1 ? '' : 's'} saved and synced.`);
+      } catch (syncError: unknown) {
+        setError(`Marks are saved on this device but sync is pending: ${syncError instanceof Error ? syncError.message : 'connection unavailable'}`);
+      }
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Could not save marks.');
     } finally {
@@ -196,6 +336,9 @@ export default function ExamsPage() {
             Enter numerical marks and track Kenyan CBC performance levels.
           </p>
         </div>
+        <p role="status" className={`self-start rounded-full px-3 py-2 text-sm font-semibold ${online ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+          {online ? 'Online' : 'Offline · Marks saved locally'}
+        </p>
         <Link
           href="/dashboard/exams/report-cards"
           className="inline-flex items-center justify-center rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50"

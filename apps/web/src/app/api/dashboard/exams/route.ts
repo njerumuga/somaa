@@ -55,6 +55,7 @@ export async function GET(request: Request) {
 
   if (!termId || !streamId) {
     return NextResponse.json({
+      schoolId: staff.schoolId,
       terms: termsResult.data,
       streams: streamsResult.data,
       learners: [],
@@ -90,12 +91,13 @@ export async function GET(request: Request) {
     raw_score: number | null;
     cbc_level: string | null;
     teacher_remarks: string | null;
+    client_updated_at: string;
   }> = [];
 
   if (learnerIds.length > 0) {
     const { data, error } = await supabase
       .from('assessments')
-      .select('learner_id, subject_code, subject_name, raw_score, cbc_level, teacher_remarks')
+      .select('learner_id, subject_code, subject_name, raw_score, cbc_level, teacher_remarks, client_updated_at')
       .eq('school_id', staff.schoolId)
       .eq('term_id', termId)
       .eq('exam_type', 'end_term')
@@ -109,6 +111,7 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({
+    schoolId: staff.schoolId,
     terms: termsResult.data,
     streams: streamsResult.data,
     learners,
@@ -196,6 +199,7 @@ export async function PUT(request: Request) {
     teacher_remarks: mark.teacherRemarks || null,
     recorded_by: staff.userId,
     updated_at: updatedAt,
+    client_updated_at: updatedAt,
   }));
 
   const { error } = await supabase.from('assessments').upsert(assessmentRows, {

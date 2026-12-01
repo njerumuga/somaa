@@ -6,9 +6,11 @@ import { LoaderCircle } from 'lucide-react';
 export function PublicFeePaymentWidget({
   schoolSlug,
   primaryColor,
+  defaultAdmissionNumber = '',
 }: {
   schoolSlug: string;
   primaryColor: string;
+  defaultAdmissionNumber?: string;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
@@ -43,7 +45,7 @@ export function PublicFeePaymentWidget({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6">
+    <section id="pay-fees" className="rounded-2xl border border-slate-200 bg-white p-6">
       <h2 className="text-lg font-bold">Pay Fees with M-Pesa</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
         Enter the learner admission number and the Kenyan mobile number that should receive the payment prompt.
@@ -56,6 +58,7 @@ export function PublicFeePaymentWidget({
             required
             maxLength={64}
             autoComplete="off"
+            defaultValue={defaultAdmissionNumber}
             className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46]"
           />
         </label>

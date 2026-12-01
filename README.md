@@ -68,3 +68,20 @@ with secure secret values, and register the C2B URLs from the school's settings
 page after the school has saved its Daraja credentials. Migration application,
 Redis provisioning, provider credentials, and provider-side callback
 registration are operational prerequisites and are not performed by the build.
+
+## Phase 3 Classroom, Welfare & WhatsApp
+Apply `supabase/migrations/0005_phase_three_whatsapp_offline_welfare.sql`
+after migrations `0001`–`0004`. The web app provides offline attendance and
+marks through the `SomaaOfflineDB` IndexedDB store, allergy-aware sickbay and
+library tools at `/dashboard/welfare`, and a NEMIS/KNEC CSV export on the
+students page. The worker handles Meta WhatsApp commands and daily overdue
+library reminders.
+
+Set `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, and
+`WHATSAPP_APP_SECRET` in the worker environment. Configure Meta's callback to
+the public worker URL at `/webhooks/whatsapp`, subscribe to message events,
+and provide a private Supabase `report-cards` storage bucket (created by the
+migration). The worker also needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`REDIS_URL`, and `WORKER_INTERNAL_TOKEN`. Local build success does not validate
+Meta, SMS, Redis, or Supabase integrations; verify those with deployment
+credentials and test webhooks before enabling them for families.

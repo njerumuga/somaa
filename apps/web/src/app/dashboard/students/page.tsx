@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, LoaderCircle, Plus, Search, Upload, Users } from 'lucide-react';
+import { Download, FileDown, LoaderCircle, Plus, Search, Upload, Users } from 'lucide-react';
 import type { LearnerRecord, SchoolStream } from '@somaa/shared';
 
 interface LearnerRow extends LearnerRecord {
@@ -191,13 +191,21 @@ export default function StudentsPage() {
             Set up classes and manage the learner roster for your school.
           </p>
         </div>
-        <button
-          onClick={() => setLearnerModalOpen(true)}
-          disabled={data.streams.length === 0}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus size={17} /> Add learner
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/dashboard/students/export"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50"
+          >
+            <FileDown size={17} /> NEMIS / KNEC CSV
+          </a>
+          <button
+            onClick={() => setLearnerModalOpen(true)}
+            disabled={data.streams.length === 0}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus size={17} /> Add learner
+          </button>
+        </div>
       </div>
 
       {error && (

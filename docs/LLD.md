@@ -142,6 +142,53 @@ internal token. Applying the migration, configuring real provider credentials,
 registering the Daraja URLs, and deploying the worker are deployment steps not
 performed by the application build.
 
+## 3.7 Phase 3 Classroom Sync, Welfare & WhatsApp
+Apply `supabase/migrations/0005_phase_three_whatsapp_offline_welfare.sql`
+after migration `0004`. It adds tenant-scoped attendance, sickbay, library
+inventory/loans, WhatsApp interaction sessions, and a transactional absence-SMS
+outbox. Every added table has RLS constrained by `auth_school_id()`. Composite
+tenant foreign keys prevent records from linking learners, staff, or books from
+another school. The `sync_classroom_records` RPC is executable only by the
+service role; the web API validates the authenticated staff context and derives
+the school and staff IDs server-side before invoking it.
+
+The browser stores pending attendance and assessment mutations in the
+`SomaaOfflineDB` IndexedDB database. `/dashboard/attendance` caches a stream
+roster, writes attendance locally when offline, and syncs on reconnection and
+periodically while online. `/dashboard/exams` shares this sync endpoint for
+marks and also attempts pending synchronization when connectivity returns.
+`POST /api/sync/classroom` accepts bounded batches, performs tenant/stream
+validation and timestamp-based last-write-wins updates in one database
+transaction, and returns authoritative records. The API writes an SMS outbox
+entry when attendance changes to absent; the web service enqueues delivery
+through the authenticated worker internal API. Sync records remain pending
+locally if the API or required notification enqueue fails, allowing retry.
+
+`/dashboard/welfare` provides allergy acknowledgement before recording sickbay
+treatment, optional guardian SMS, library inventory, transactional issue/return,
+and overdue tracking. A daily worker job queues due-loan SMS reminders and
+marks them sent only after provider acceptance. `/api/dashboard/students/export`
+returns the NEMIS/KNEC column set as a UTF-8 CSV download.
+
+The worker exposes Meta webhook verification at `GET /webhooks/whatsapp` and
+signature-validated message intake at `POST /webhooks/whatsapp`. Incoming text
+events are deduplicated by Meta message ID and processed asynchronously by the
+`whatsapp-queue`. Sender numbers are normalized to Kenyan E.164 and matched to
+registered guardians; ambiguous cross-school matches receive no private data.
+`FEE`/`BALANCE`, `RESULTS`/`REPORT`, `ATTENDANCE`, and `HELP` return current
+tenant-scoped information. Results are rendered as private report-card PDFs in
+the `report-cards` Storage bucket and shared through short-lived signed links
+and WhatsApp document messages.
+
+Required worker configuration includes `WHATSAPP_TOKEN`,
+`WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, and `WHATSAPP_APP_SECRET`.
+The app secret validates `X-Hub-Signature-256`; the verify token is used only
+for Meta's initial GET challenge. Configure the Meta callback URL as the worker
+HTTPS base URL plus `/webhooks/whatsapp` and subscribe to message events. The
+worker also requires the Supabase service role, Redis, and `WORKER_INTERNAL_TOKEN`
+for queue delivery and private storage access. Provider credentials and live
+webhook delivery must be configured and tested in each deployment.
+
 ---
 
 ## 4. External API & Webhook Specifications (`apps/worker`)
@@ -164,23 +211,33 @@ performed by the application build.
   - Calls Daraja `/mpesa/stkpush/v1/processrequest` with `AccountReference = learner.admission_number`.
   - Stores `CheckoutRequestID` in `stk_requests` table; callback updates `fee_payments` upon `ResultCode === 0`.
 
-### 4.3 Meta WhatsApp Cloud API Bot (`POST /webhooks/whatsapp`)
-1. Extracts sender phone (`from`) normalized to `+254...`.
-2. Queries `guardians` table for matching `phone_e164`. If not found, replies with onboarding/contact school office prompt.
-3. Parses normalized keyword command:
-   - `FEE` or `BALANCE`: Fetches current term `fee_invoices` for all children linked to that guardian, formats KES balance breakdown, attaches generated PDF fee statement URL, and includes a one-tap STK Push payment link.
-   - `RESULTS` or `REPORT`: Fetches latest published term report card PDF from Supabase Storage (`report-cards/{school_id}/{term_id}/{learner_id}.pdf`) and sends as a WhatsApp document message.
-   - `HELP`: Lists available commands (`FEE`, `RESULTS`, `PICKUP OTP`).
+### 4.3 Meta WhatsApp Cloud API Bot
+Meta verifies the callback using `GET /webhooks/whatsapp` and
+`WHATSAPP_VERIFY_TOKEN`. Message intake uses `POST /webhooks/whatsapp` and
+validates `X-Hub-Signature-256` with `WHATSAPP_APP_SECRET` before queueing
+deduplicated events. The worker normalizes sender phone numbers and scopes
+guardian, learner, invoice, attendance, and assessment queries by tenant.
+Supported commands are `FEE`/`BALANCE`, `RESULTS`/`REPORT`, `ATTENDANCE`, and
+`HELP`. Private result PDFs are uploaded to the `report-cards` bucket and
+shared with a short-lived signed URL and WhatsApp document message.
 
 ---
 
 ## 5. Offline-First Sync Protocol (`apps/web`)
 1. **Local Storage (`Dexie.js`):**
-   - Stores `offline_assessments` and `offline_attendance` tables in browser IndexedDB with `sync_status: 'pending' | 'synced' | 'conflict'` and `client_updated_at` ISO timestamps.
+   - `SomaaOfflineDB` stores `offline_attendance`, `offline_assessments`, cached
+     stream rosters, and term/stream context. Mutations use `sync_status:
+     'pending' | 'synced'` and ISO `client_updated_at` timestamps.
 2. **Sync Engine:**
-   - Listens to `window.addEventListener('online', triggerSync)` + 30-second background interval.
-   - Sends batched mutations to `POST /api/sync/classroom` with `idempotency_key` per record.
-   - Server performs last-write-wins merge based on `client_updated_at` and returns authoritative server state.
+   - Attendance syncs on reconnection and at a 30-second interval while online;
+     exams sync pending marks on reconnection and after a save.
+   - Sends bounded batches to `POST /api/sync/classroom`; stable local record
+     IDs and database unique constraints make retries idempotent.
+   - The server validates learner/stream membership and performs last-write-wins
+     merges by `client_updated_at` in a transaction, returning authoritative
+     state. Failed requests leave local records pending for a later retry.
+   - An absent transition creates a tenant-scoped SMS outbox item in the same
+     transaction. The web API queues it to the worker after commit.
 
 ---
 

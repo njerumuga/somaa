@@ -33,7 +33,7 @@ interface SchoolWebsite {
 
 interface TenantPageProps {
   params: Promise<{ tenant: string }>;
-  searchParams: Promise<{ preview?: string; draft?: string }>;
+  searchParams: Promise<{ preview?: string; draft?: string; admission_number?: string }>;
 }
 
 const previewDraftSchema = z.object({
@@ -107,7 +107,7 @@ export async function generateMetadata({
 }
 
 export default async function SchoolWebsitePage({ params, searchParams }: TenantPageProps) {
-  const [{ tenant }, { preview, draft }] = await Promise.all([params, searchParams]);
+  const [{ tenant }, { preview, draft, admission_number: admissionNumber }] = await Promise.all([params, searchParams]);
   const savedSchool = await getSchool(tenant);
 
   if (!savedSchool) {
@@ -231,8 +231,12 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
               </p>
             </section>
           )}
-          {sections.fee_downloads && (
-            <PublicFeePaymentWidget schoolSlug={school.slug} primaryColor={primary} />
+          {(sections.fee_downloads || Boolean(admissionNumber)) && (
+            <PublicFeePaymentWidget
+              schoolSlug={school.slug}
+              primaryColor={primary}
+              defaultAdmissionNumber={admissionNumber}
+            />
           )}
           {sections.admissions && (
             <section className="rounded-2xl border border-slate-200 p-6">

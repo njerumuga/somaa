@@ -5,6 +5,8 @@ import Redis from 'ioredis';
 let supabaseClient: SupabaseClient | undefined;
 let redisClient: Redis | undefined;
 let smsQueue: Queue | undefined;
+let whatsAppQueue: Queue | undefined;
+let libraryQueue: Queue | undefined;
 
 export function getSupabaseAdmin(): SupabaseClient {
   if (supabaseClient) return supabaseClient;
@@ -41,4 +43,32 @@ export function getSmsQueue(): Queue {
     },
   });
   return smsQueue;
+}
+
+export function getWhatsAppQueue(): Queue {
+  if (whatsAppQueue) return whatsAppQueue;
+  whatsAppQueue = new Queue('whatsapp-queue', {
+    connection: getRedis(),
+    defaultJobOptions: {
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 1500 },
+      removeOnComplete: { age: 86400, count: 10000 },
+      removeOnFail: { age: 604800, count: 10000 },
+    },
+  });
+  return whatsAppQueue;
+}
+
+export function getLibraryQueue(): Queue {
+  if (libraryQueue) return libraryQueue;
+  libraryQueue = new Queue('library-reminders', {
+    connection: getRedis(),
+    defaultJobOptions: {
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: { age: 86400, count: 1000 },
+      removeOnFail: { age: 604800, count: 1000 },
+    },
+  });
+  return libraryQueue;
 }
