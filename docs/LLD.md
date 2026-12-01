@@ -1,0 +1,132 @@
+# Low-Level Design (LLD) & Technical Specification
+**Project:** Somaa (`somaa.co.ke`)  
+**Architecture:** Monorepo (`apps/web`, `apps/worker`, `packages/shared`) + Supabase (PostgreSQL 16)  
+
+---
+
+## 1. System Architecture Overview
+
+```text
++-------------------------------------------------------------------+
+|                        DNS & Edge (Cloudflare)                    |
+|        somaa.co.ke  |  *.somaa.co.ke  |  custom.ac.ke             |
++---------------------------------+---------------------------------+
+                                  |
+                 +----------------v----------------+
+                 |   Next.js 15 App Router (Web)   |
+                 |  - Middleware Subdomain Rewrite |
+                 |  - Public School Sites (/sites) |
+                 |  - Staff & Parent Portals       |
+                 |  - Dexie.js Offline IndexedDB   |
+                 +--------+---------------+--------+
+                          |               |
+         Supabase JS/SSR  |               | HTTP / BullMQ Enqueue
+                          v               v
++-------------------------+----+     +----+-------------------------+
+|    Supabase Cloud (DB/Auth)  |     |  Node.js Worker (Hono/BullMQ)|
+|  - PostgreSQL 16 + RLS       |     |  - Safaricom Daraja Webhooks |
+|  - Auth (Staff JWT Claims)   |<--->|  - Meta WhatsApp Cloud API   |
+|  - Storage (Logos & PDFs)    |     |  - Africa's Talking SMS      |
+|  - Realtime (Bus GPS)        |     |  - Playwright Bulk PDFs      |
++------------------------------+     +------------------------------+
+```
+
+---
+
+## 2. Multi-Tenant Routing & Resolution (`apps/web`)
+1. **Request Interception (`src/middleware.ts`):**
+   - Extracts `Host` header.
+   - If `Host` is `somaa.co.ke` or `www.somaa.co.ke`, serves main SaaS routes (`/`, `/onboarding`, `/login`, `/dashboard/*`).
+   - If `Host` is `{slug}.somaa.co.ke`, extracts `{slug}` and rewrites URL internally to `/sites/{slug}{pathname}`.
+   - If `Host` is a custom domain (e.g., `brookside.ac.ke`), resolves `custom_domain` from `schools` table (cached in Redis/Edge for 5 minutes) and rewrites to `/sites/{slug}{pathname}`.
+2. **Authenticated Portal Context:**
+   - Staff authenticate via Supabase Auth.
+   - Upon login/onboarding, `app_metadata` on `auth.users` stores `{"school_id": "<uuid>", "role": "<role>"}`.
+   - PostgreSQL RLS helper `auth_school_id()` extracts `school_id` from `request.jwt.claims` so queries are automatically scoped at the database engine level.
+
+---
+
+## 3. Complete Database Schema Extensions (PostgreSQL / Supabase)
+Core tables (`schools`, `staff_profiles`, `academic_terms`, `streams`, `guardians`, `learners`, `fee_invoices`, `fee_payments`, `assessments`) are defined in `supabase/migrations/0001_initial_schema.sql`. Additional module tables to implement:
+
+### 3.1 Admissions (`admissions_applications`)
+- `id UUID PK`, `school_id UUID FK`, `applicant_first_name TEXT`, `applicant_last_name TEXT`, `dob DATE`, `gender TEXT`, `target_grade TEXT`, `guardian_name TEXT`, `guardian_phone TEXT`, `previous_school TEXT`, `birth_cert_url TEXT`, `status TEXT ('pending'|'approved'|'rejected')`, `created_at TIMESTAMPTZ`.
+- **Atomic Approval RPC (`approve_admission(application_id UUID)`):**
+  1. Upserts `guardians` by `(school_id, phone_e164)`.
+  2. Generates next sequential `admission_number` for the school.
+  3. Inserts into `learners`.
+  4. Creates initial `fee_invoices` row for the active `academic_term`.
+  5. Updates application `status = 'approved'`.
+
+### 3.2 Attendance & Welfare (`attendance_logs`, `sickbay_logs`, `gate_pickups`)
+- `attendance_logs`: `id UUID PK`, `school_id UUID FK`, `learner_id UUID FK`, `date DATE`, `status ('present'|'absent'|'late')`, `synced_from_offline BOOLEAN`, `UNIQUE(school_id, learner_id, date)`.
+  - *Trigger/Hook:* When `status = 'absent'`, enqueue `send-absence-sms` job in BullMQ.
+- `sickbay_logs`: `id UUID PK`, `school_id UUID FK`, `learner_id UUID FK`, `nurse_id UUID FK`, `symptoms TEXT`, `treatment_given TEXT`, `allergy_alert_acknowledged BOOLEAN`, `parent_notified BOOLEAN`, `visited_at TIMESTAMPTZ`.
+- `gate_pickups`: `id UUID PK`, `school_id UUID FK`, `learner_id UUID FK`, `guardian_id UUID FK`, `otp_hash TEXT`, `expires_at TIMESTAMPTZ`, `verified_at TIMESTAMPTZ`, `guard_id UUID FK`.
+
+### 3.3 Bus GPS Telemetry (`bus_routes`, `bus_locations`)
+- `bus_routes`: `id UUID PK`, `school_id UUID FK`, `vehicle_reg TEXT`, `driver_name TEXT`, `driver_phone TEXT`, `is_active_trip BOOLEAN`.
+- `bus_locations` (Published to **Supabase Realtime**): `id BIGSERIAL PK`, `school_id UUID FK`, `route_id UUID FK`, `lat DOUBLE PRECISION`, `lng DOUBLE PRECISION`, `speed_kmh NUMERIC`, `recorded_at TIMESTAMPTZ`.
+
+### 3.4 Kenyan Statutory Payroll (`payroll_runs`, `payroll_items`)
+- `payroll_runs`: `id UUID PK`, `school_id UUID FK`, `month INT`, `year INT`, `status ('draft'|'approved'|'paid')`.
+- `payroll_items`: `id UUID PK`, `run_id UUID FK`, `staff_id UUID FK`, `gross_pay NUMERIC(12,2)`, `nssf NUMERIC(12,2)`, `shif NUMERIC(12,2)`, `housing_levy NUMERIC(12,2)`, `paye NUMERIC(12,2)`, `net_pay NUMERIC(12,2)`.
+
+### 3.5 Phase 1 Website, Learner, Assessment & Fee Extensions
+The Phase 1 dashboard modules use the core tables above and the extensions in
+`supabase/migrations/0003_phase_one_modules.sql`:
+- `schools.principal_welcome` and `schools.term_dates` store editable public-site content. Website preview drafts are validated and rendered at `/sites/{slug}` without being persisted.
+- `fee_structures` stores a unique amount per `(school_id, term_id, grade_level, boarding_status)` and has RLS enabled. Its writes are available only to authorized staff for the active term.
+- `import_learners_for_school` imports a validated batch transactionally, resolves each learner's stream within the tenant, and upserts guardians by `(school_id, phone_e164)`.
+- `generate_fee_invoices_for_term` requires an active school term and a matching fee structure for every active learner; existing invoices are not overwritten.
+- `record_manual_fee_payment` locks the tenant-owned invoice, inserts a unique receipt reference, and updates the paid amount and invoice status atomically. Manual methods are `cash`, `bank`, and `mpesa_c2b`.
+
+Dashboard APIs derive `school_id` from the authenticated user's trusted `app_metadata`; clients do not supply tenant IDs. The students, assessment, and fee APIs are under `/api/dashboard/{students,exams,fees}`. Assessment entry stores `exam_type = 'end_term'`, calculates `cbc_level` from `raw_score` using the shared CBC helper, and validates every learner against the selected tenant stream. Report-card data is served by `/api/dashboard/exams/reports`; whole-stream ranking is calculated before optionally selecting one learner, and the dashboard renders print-ready branded cards with browser print styles.
+
+---
+
+## 4. External API & Webhook Specifications (`apps/worker`)
+
+### 4.1 Safaricom Daraja M-Pesa C2B Flow
+1. **Validation Endpoint (`POST /webhooks/mpesa/validation`):**
+   - Receives `BillRefNumber` (format: `{SCHOOL_CODE}#{ADM_NO}` or `{ADM_NO}` mapped via school Paybill).
+   - Verifies active learner exists; returns `{"ResultCode": 0, "ResultDesc": "Accepted"}` or `{"ResultCode": "C2B00012", "ResultDesc": "Invalid Account Number"}`.
+2. **Confirmation Endpoint (`POST /webhooks/mpesa/confirmation`):**
+   - Acquires Redis lock: `SET lock:mpesa:{TransID} 1 NX EX 86400`. If lock fails, return `200 OK` immediately (idempotency guard).
+   - Executes PostgreSQL transaction:
+     - Inserts into `fee_payments` (`trans_id` unique constraint).
+     - If learner matched, increments `fee_invoices.paid_amount` and updates `status` (`partial` / `paid` / `overpaid`).
+     - If learner unmatched (typo in admission number), marks `reconciled = false` for Bursar manual suspense resolution.
+   - Enqueues `send-fee-receipt` BullMQ job (sends SMS via Africa's Talking + WhatsApp receipt within 10s).
+
+### 4.2 M-Pesa Express (STK Push)
+- **Initiation (`POST /api/payments/stk-push`):**
+  - Body: `{ school_id, learner_id, phone_e164, amount }`.
+  - Calls Daraja `/mpesa/stkpush/v1/processrequest` with `AccountReference = learner.admission_number`.
+  - Stores `CheckoutRequestID` in `stk_requests` table; callback updates `fee_payments` upon `ResultCode === 0`.
+
+### 4.3 Meta WhatsApp Cloud API Bot (`POST /webhooks/whatsapp`)
+1. Extracts sender phone (`from`) normalized to `+254...`.
+2. Queries `guardians` table for matching `phone_e164`. If not found, replies with onboarding/contact school office prompt.
+3. Parses normalized keyword command:
+   - `FEE` or `BALANCE`: Fetches current term `fee_invoices` for all children linked to that guardian, formats KES balance breakdown, attaches generated PDF fee statement URL, and includes a one-tap STK Push payment link.
+   - `RESULTS` or `REPORT`: Fetches latest published term report card PDF from Supabase Storage (`report-cards/{school_id}/{term_id}/{learner_id}.pdf`) and sends as a WhatsApp document message.
+   - `HELP`: Lists available commands (`FEE`, `RESULTS`, `PICKUP OTP`).
+
+---
+
+## 5. Offline-First Sync Protocol (`apps/web`)
+1. **Local Storage (`Dexie.js`):**
+   - Stores `offline_assessments` and `offline_attendance` tables in browser IndexedDB with `sync_status: 'pending' | 'synced' | 'conflict'` and `client_updated_at` ISO timestamps.
+2. **Sync Engine:**
+   - Listens to `window.addEventListener('online', triggerSync)` + 30-second background interval.
+   - Sends batched mutations to `POST /api/sync/classroom` with `idempotency_key` per record.
+   - Server performs last-write-wins merge based on `client_updated_at` and returns authoritative server state.
+
+---
+
+## 6. Bulk PDF Report Card Pipeline
+1. Teacher or Admin triggers **Generate Stream Report Cards** (`POST /api/reports/generate-stream`).
+2. API enqueues `generate-report-cards` job in BullMQ with `{ school_id, term_id, stream_id }`.
+3. Worker fetches school branding (`logo_url`, `theme_colors`), stream learners, subject assessments, CBC rubrics, class teacher remarks, and stream rankings.
+4. Renders branded HTML/CSS template via headless **Playwright**, uploads individual PDFs + merged stream PDF to Supabase Storage bucket `report-cards`, and notifies user via Supabase Realtime / toast.

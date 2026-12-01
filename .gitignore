@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Next.js & Build Outputs
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment Variables & Secrets (CRITICAL for Public Repo)
+.env
+.env.*
+!.env.example
+
+# Logs & OS Files
+*.log
+npm-debug.log*
+.DS_Store

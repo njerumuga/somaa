@@ -1,0 +1,42 @@
+# Somaa (`somaa.co.ke`) — Starter Workspace
+
+Multi-Tenant School ERP, No-Code Website Builder & Parent Engagement Platform for Kenyan Schools.
+
+## Workspace Structure
+- `docs/BRD.md` — Business Requirements Document
+- `docs/LLD.md` — Low-Level System Design & Database Architecture
+- `.github/copilot-instructions.md` — Custom instructions automatically read by GitHub Copilot in VS Code
+- `supabase/migrations/0001_initial_schema.sql` — Multi-tenant PostgreSQL schema + RLS policies
+- `apps/web` — Next.js App Router frontend (SaaS landing, No-Code School sites `*.somaa.co.ke`, Admin/Bursar/Teacher/Parent/Gate portals)
+- `apps/worker` — Hono + BullMQ worker (Daraja M-Pesa webhooks, Bulk PDF report cards, SMS/WhatsApp bots)
+- `packages/shared` — Shared TypeScript types, CBC calculators, and validation schemas
+
+## How to Use with VS Code & GitHub Copilot
+1. Extract this ZIP and open the `somaa-starter` folder in **VS Code**.
+2. Copy `.env.example` to `.env.local` and add your Supabase credentials.
+3. Open **GitHub Copilot Chat** (Agent mode) and prompt:
+   > *"Read `.github/copilot-instructions.md`, `docs/BRD.md`, and `docs/LLD.md`. Start implementing Phase 1 (Core MVP): set up the Next.js App Router structure, Supabase client utilities, subdomain tenant middleware, and the school onboarding flow."*
+
+## Public School Websites
+With the Supabase URL and anon key configured, active school records are served at
+`{slug}.somaa.co.ke`. For local development, use `{slug}.localhost:3000`.
+Custom domains are resolved against each active school's `custom_domain` field.
+The public school page reads its colors and homepage section toggles from the
+`schools` table; configure DNS and wildcard SSL separately for deployed domains.
+
+## School Onboarding & Admin Workspace
+Apply the SQL files in `supabase/migrations/` in order before enabling school
+registration. Set `SUPABASE_SERVICE_ROLE_KEY` only in the web server's private
+environment; it must never use a `NEXT_PUBLIC_` prefix. School registration
+creates the school, administrator, staff profile, and suggested dates for the
+three academic terms. Administrators sign in at `/login` and customize their
+public website from `/dashboard/website`.
+
+## Phase 1 Academic & Finance Modules
+Apply `supabase/migrations/0003_phase_one_modules.sql` after the preceding
+migrations. The dashboard includes learner and stream management at
+`/dashboard/students`, CBC mark entry and printable report cards at
+`/dashboard/exams`, and termly KES fee structures, invoice generation, and
+manual receipts at `/dashboard/fees`. These modules use tenant-scoped server
+APIs and transactional database functions for learner imports and fee ledger
+updates.

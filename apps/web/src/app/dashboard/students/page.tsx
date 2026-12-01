@@ -1,0 +1,473 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, LoaderCircle, Plus, Search, Upload, Users } from 'lucide-react';
+import type { LearnerRecord, SchoolStream } from '@somaa/shared';
+
+interface LearnerRow extends LearnerRecord {
+  stream: { grade_level: string; stream_name: string } | null;
+}
+
+interface WorkspaceData {
+  streams: SchoolStream[];
+  learners: LearnerRow[];
+}
+
+const blankLearner = {
+  admission_number: '',
+  first_name: '',
+  last_name: '',
+  gender: 'M',
+  boarding_status: 'day',
+  stream_id: '',
+  guardian_name: '',
+  guardian_phone: '',
+};
+
+const fieldClass =
+  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+
+export default function StudentsPage() {
+  const [data, setData] = useState<WorkspaceData>({ streams: [], learners: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [streamForm, setStreamForm] = useState({ grade_level: '', stream_name: '' });
+  const [savingStream, setSavingStream] = useState(false);
+  const [learnerForm, setLearnerForm] = useState(blankLearner);
+  const [learnerModalOpen, setLearnerModalOpen] = useState(false);
+  const [savingLearner, setSavingLearner] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [search, setSearch] = useState('');
+  const [streamFilter, setStreamFilter] = useState('');
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/dashboard/students');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not load student records.');
+      setData(result);
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load student records.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const visibleLearners = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return data.learners.filter((learner) => {
+      const matchesStream = !streamFilter || learner.stream_id === streamFilter;
+      const fullName = `${learner.first_name} ${learner.last_name}`.toLowerCase();
+      const matchesSearch =
+        !query || fullName.includes(query) || learner.admission_number.toLowerCase().includes(query);
+      return matchesStream && matchesSearch;
+    });
+  }, [data.learners, search, streamFilter]);
+
+  async function createStream(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingStream(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/students', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'stream', ...streamForm }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save this stream.');
+      setStreamForm({ grade_level: '', stream_name: '' });
+      setNotice('Stream saved.');
+      await loadData();
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save this stream.');
+    } finally {
+      setSavingStream(false);
+    }
+  }
+
+  async function createLearner(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const stream = data.streams.find((item) => item.id === learnerForm.stream_id);
+    if (!stream) {
+      setError('Choose a stream before adding a learner.');
+      return;
+    }
+
+    setSavingLearner(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/students', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'learner',
+          admission_number: learnerForm.admission_number,
+          first_name: learnerForm.first_name,
+          last_name: learnerForm.last_name,
+          gender: learnerForm.gender,
+          boarding_status: learnerForm.boarding_status,
+          grade_level: stream.grade_level,
+          stream_name: stream.stream_name,
+          guardian_name: learnerForm.guardian_name,
+          guardian_phone: learnerForm.guardian_phone,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not add this learner.');
+      setLearnerForm(blankLearner);
+      setLearnerModalOpen(false);
+      setNotice('Learner added.');
+      await loadData();
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not add this learner.');
+    } finally {
+      setSavingLearner(false);
+    }
+  }
+
+  async function uploadCsv(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!csvFile) {
+      setError('Choose a CSV file first.');
+      return;
+    }
+
+    setUploading(true);
+    setError('');
+    setNotice('');
+    try {
+      const formData = new FormData();
+      formData.set('file', csvFile);
+      const response = await fetch('/api/dashboard/students/import', {
+        method: 'POST',
+        body: formData,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not import this CSV.');
+      setNotice(`${result.created} learner${result.created === 1 ? '' : 's'} imported.`);
+      setCsvFile(null);
+      event.currentTarget.reset();
+      await loadData();
+    } catch (uploadError: unknown) {
+      setError(uploadError instanceof Error ? uploadError.message : 'Could not import this CSV.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function downloadSampleCsv() {
+    const sample = [
+      'admission_number,first_name,last_name,gender,grade_level,stream_name,boarding_status,guardian_name,guardian_phone',
+      'ADM001,Amina,Otieno,F,Grade 4,Blue,day,Grace Otieno,0712345678',
+    ].join('\r\n');
+    const url = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'somaa-learners-sample.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[#D97706]">ACADEMICS</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">
+            Students &amp; Streams
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Set up classes and manage the learner roster for your school.
+          </p>
+        </div>
+        <button
+          onClick={() => setLearnerModalOpen(true)}
+          disabled={data.streams.length === 0}
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Plus size={17} /> Add learner
+        </button>
+      </div>
+
+      {error && (
+        <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {notice}
+        </p>
+      )}
+
+      <div className="mt-7 grid gap-5 xl:grid-cols-[0.85fr_1.15fr]">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="font-bold text-[#0F172A]">Grade levels &amp; streams</h2>
+          <form onSubmit={createStream} className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-[1fr_1fr_auto]">
+            <label className="text-sm font-medium text-slate-700">
+              Grade / form
+              <input
+                className={fieldClass}
+                placeholder="Grade 4 or Form 2"
+                required
+                maxLength={80}
+                value={streamForm.grade_level}
+                onChange={(event) =>
+                  setStreamForm((current) => ({ ...current, grade_level: event.target.value }))
+                }
+              />
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              Stream
+              <input
+                className={fieldClass}
+                placeholder="Blue or North"
+                required
+                maxLength={80}
+                value={streamForm.stream_name}
+                onChange={(event) =>
+                  setStreamForm((current) => ({ ...current, stream_name: event.target.value }))
+                }
+              />
+            </label>
+            <button
+              className="mt-auto inline-flex items-center justify-center gap-2 rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-60"
+              type="submit"
+              disabled={savingStream}
+            >
+              {savingStream ? <LoaderCircle size={16} className="animate-spin" /> : <Plus size={16} />}
+              Add stream
+            </button>
+          </form>
+
+          <div className="mt-5 max-h-60 overflow-y-auto rounded-lg border border-slate-100">
+            {data.streams.length === 0 ? (
+              <p className="p-4 text-sm text-slate-500">No streams yet. Create one to start enrolling learners.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {data.streams.map((stream) => (
+                  <li key={stream.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <span className="font-medium text-slate-700">{stream.grade_level}</span>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
+                      {stream.stream_name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-[#0F172A]">Bulk CSV upload</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Import up to 1,000 learners at once. Streams must already exist.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={downloadSampleCsv}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-[#065F46] hover:underline"
+            >
+              <Download size={16} /> Sample CSV
+            </button>
+          </div>
+          <form onSubmit={uploadCsv} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+            <label className="min-w-0 flex-1 text-sm font-medium text-slate-700">
+              Learner CSV
+              <input
+                className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#065F46]`}
+                type="file"
+                accept=".csv,text/csv"
+                required
+                onChange={(event) => setCsvFile(event.target.files?.[0] ?? null)}
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={uploading || !csvFile}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              {uploading ? <LoaderCircle size={16} className="animate-spin" /> : <Upload size={16} />}
+              {uploading ? 'Importing…' : 'Import learners'}
+            </button>
+          </form>
+          <p className="mt-3 text-xs leading-5 text-slate-500">
+            Guardian numbers are converted to +254 E.164 format. The import is all-or-nothing if a row is invalid or an admission number already exists.
+          </p>
+        </section>
+      </div>
+
+      <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-bold text-[#0F172A]">Learner roster</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {visibleLearners.length} learner{visibleLearners.length === 1 ? '' : 's'}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="relative block">
+              <span className="sr-only">Search learners</span>
+              <Search size={16} className="absolute left-3 top-3 text-slate-400" />
+              <input
+                className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#065F46]"
+                placeholder="Name or admission no."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <label>
+              <span className="sr-only">Filter by stream</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46]"
+                value={streamFilter}
+                onChange={(event) => setStreamFilter(event.target.value)}
+              >
+                <option value="">All streams</option>
+                {data.streams.map((stream) => (
+                  <option key={stream.id} value={stream.id}>
+                    {stream.grade_level} · {stream.stream_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+            <LoaderCircle size={18} className="animate-spin" /> Loading learners…
+          </div>
+        ) : visibleLearners.length === 0 ? (
+          <div className="p-12 text-center">
+            <Users size={24} className="mx-auto text-slate-400" />
+            <p className="mt-3 text-sm font-semibold text-slate-700">No learners match this view</p>
+            <p className="mt-1 text-sm text-slate-500">Add a learner or import your class list.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th scope="col" className="px-5 py-3">Admission no.</th>
+                  <th scope="col" className="px-5 py-3">Learner</th>
+                  <th scope="col" className="px-5 py-3">Grade / stream</th>
+                  <th scope="col" className="px-5 py-3">Gender</th>
+                  <th scope="col" className="px-5 py-3">Boarding</th>
+                  <th scope="col" className="px-5 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleLearners.map((learner) => (
+                  <tr key={learner.id} className="hover:bg-slate-50">
+                    <td className="whitespace-nowrap px-5 py-3 font-medium text-slate-800">{learner.admission_number}</td>
+                    <td className="whitespace-nowrap px-5 py-3 text-slate-700">
+                      {learner.first_name} {learner.last_name}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-slate-600">
+                      {learner.stream ? `${learner.stream.grade_level} · ${learner.stream.stream_name}` : '—'}
+                    </td>
+                    <td className="px-5 py-3 text-slate-600">{learner.gender ?? '—'}</td>
+                    <td className="px-5 py-3 capitalize text-slate-600">{learner.boarding_status}</td>
+                    <td className="px-5 py-3">
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium capitalize text-emerald-800">
+                        {learner.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {learnerModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setLearnerModalOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-learner-title"
+            className="my-auto w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h2 id="add-learner-title" className="text-xl font-bold text-[#0F172A]">Add learner</h2>
+            <p className="mt-1 text-sm text-slate-600">Add a learner to an existing stream.</p>
+            <form onSubmit={createLearner} className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium text-slate-700">
+                Admission number
+                <input className={fieldClass} required maxLength={64} value={learnerForm.admission_number} onChange={(event) => setLearnerForm((current) => ({ ...current, admission_number: event.target.value }))} />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Stream
+                <select className={fieldClass} required value={learnerForm.stream_id} onChange={(event) => setLearnerForm((current) => ({ ...current, stream_id: event.target.value }))}>
+                  <option value="">Select a stream</option>
+                  {data.streams.map((stream) => (
+                    <option key={stream.id} value={stream.id}>{stream.grade_level} · {stream.stream_name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                First name
+                <input className={fieldClass} required maxLength={120} value={learnerForm.first_name} onChange={(event) => setLearnerForm((current) => ({ ...current, first_name: event.target.value }))} />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Last name
+                <input className={fieldClass} required maxLength={120} value={learnerForm.last_name} onChange={(event) => setLearnerForm((current) => ({ ...current, last_name: event.target.value }))} />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Gender
+                <select className={fieldClass} value={learnerForm.gender} onChange={(event) => setLearnerForm((current) => ({ ...current, gender: event.target.value }))}>
+                  <option value="M">Male</option>
+                  <option value="F">Female</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Boarding status
+                <select className={fieldClass} value={learnerForm.boarding_status} onChange={(event) => setLearnerForm((current) => ({ ...current, boarding_status: event.target.value }))}>
+                  <option value="day">Day</option>
+                  <option value="boarding">Boarding</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Guardian name <span className="font-normal text-slate-400">(optional)</span>
+                <input className={fieldClass} maxLength={120} value={learnerForm.guardian_name} onChange={(event) => setLearnerForm((current) => ({ ...current, guardian_name: event.target.value }))} />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Guardian phone <span className="font-normal text-slate-400">(optional)</span>
+                <input className={fieldClass} type="tel" placeholder="0712345678 or +254712345678" value={learnerForm.guardian_phone} onChange={(event) => setLearnerForm((current) => ({ ...current, guardian_phone: event.target.value }))} />
+              </label>
+              <div className="mt-2 flex justify-end gap-3 sm:col-span-2">
+                <button type="button" onClick={() => setLearnerModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingLearner} className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+                  {savingLearner && <LoaderCircle size={16} className="animate-spin" />}
+                  Add learner
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
