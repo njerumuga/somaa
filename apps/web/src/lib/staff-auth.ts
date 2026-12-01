@@ -33,6 +33,7 @@ export async function getStaffContext(
     'nurse',
     'librarian',
     'gate',
+    'driver',
   ];
   const staffRole =
     typeof role === 'string' ? staffRoles.find((candidate) => candidate === role) : undefined;

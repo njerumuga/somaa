@@ -13,6 +13,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     'nurse',
     'librarian',
     'gate',
+    'driver',
   ]);
   if (staff.authorized === false) redirect('/login');
 

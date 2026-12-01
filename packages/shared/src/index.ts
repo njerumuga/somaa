@@ -9,7 +9,8 @@ export type StaffRole =
   | 'teacher'
   | 'nurse'
   | 'librarian'
-  | 'gate';
+  | 'gate'
+  | 'driver';
 
 export type CBCLevel = 'EE' | 'ME' | 'AE' | 'BE';
 
@@ -138,6 +139,85 @@ export interface FeeStructure {
   grade_level: string;
   boarding_status: BoardingStatus;
   amount: number;
+}
+
+export interface KenyanPayrollContract {
+  basicSalary: number;
+  houseAllowance: number;
+  transportAllowance: number;
+}
+
+export interface KenyanPayrollCalculation {
+  grossPay: number;
+  pensionablePay: number;
+  nssf: number;
+  employerNssf: number;
+  shif: number;
+  housingLevy: number;
+  employerHousingLevy: number;
+  taxablePay: number;
+  paye: number;
+  totalDeductions: number;
+  netPay: number;
+}
+
+const roundKes = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+
+export function calculateKenyanPayroll(
+  contract: KenyanPayrollContract,
+): KenyanPayrollCalculation {
+  const salaryParts = [
+    contract.basicSalary,
+    contract.houseAllowance,
+    contract.transportAllowance,
+  ];
+  if (salaryParts.some((amount) => !Number.isFinite(amount) || amount < 0)) {
+    throw new RangeError('Salary and allowance amounts must be finite non-negative KES values.');
+  }
+
+  const grossPay = roundKes(salaryParts.reduce((total, amount) => total + amount, 0));
+  const pensionablePay = grossPay;
+  const tierOnePay = Math.min(pensionablePay, 9_000);
+  const tierTwoPay = Math.min(Math.max(pensionablePay - 9_000, 0), 99_000);
+  const nssf = roundKes(Math.min((tierOnePay + tierTwoPay) * 0.06, 6_480));
+  const employerNssf = nssf;
+  const shif = roundKes(Math.max(300, grossPay * 0.0275));
+  const housingLevy = roundKes(grossPay * 0.015);
+  const employerHousingLevy = housingLevy;
+  const taxablePay = roundKes(Math.max(0, grossPay - nssf - shif - housingLevy));
+
+  let remainingTaxable = taxablePay;
+  let grossPaye = 0;
+  for (const [bandSize, rate] of [
+    [24_000, 0.1],
+    [8_333, 0.25],
+    [467_667, 0.3],
+    [300_000, 0.325],
+  ] as const) {
+    const taxableInBand = Math.min(remainingTaxable, bandSize);
+    grossPaye += taxableInBand * rate;
+    remainingTaxable -= taxableInBand;
+    if (remainingTaxable <= 0) break;
+  }
+  if (remainingTaxable > 0) grossPaye += remainingTaxable * 0.35;
+
+  const paye = roundKes(Math.max(0, grossPaye - 2_400));
+  const totalDeductions = roundKes(nssf + shif + housingLevy + paye);
+  const netPay = roundKes(grossPay - totalDeductions);
+
+  return {
+    grossPay,
+    pensionablePay,
+    nssf,
+    employerNssf,
+    shif,
+    housingLevy,
+    employerHousingLevy,
+    taxablePay,
+    paye,
+    totalDeductions,
+    netPay,
+  };
 }
 
 export const admissionApplicationSchema = z.object({

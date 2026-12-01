@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { initiateSchoolStkPush, registerSchoolC2bUrls } from '../services/stk';
-import { queueSmsMessage } from '../services/sms';
+import { queueSmsMessage, sendOneTimeSms } from '../services/sms';
 
 const stkRequestSchema = z.object({
   schoolId: z.string().uuid(),
@@ -23,6 +23,14 @@ const bulkSmsSchema = z.object({
       dedupeKey: z.string().trim().min(1).max(200),
     }),
   ).min(1).max(2000),
+});
+
+const oneTimeSmsSchema = z.object({
+  schoolId: z.string().uuid(),
+  recipientPhone: z.string().trim().min(8).max(20),
+  message: z.string().trim().min(1).max(1600),
+  purpose: z.enum(['transport_access', 'gate_pickup']),
+  dedupeKey: z.string().trim().min(1).max(200),
 });
 
 function isAuthorized(authorization: string | undefined): boolean {
@@ -104,5 +112,19 @@ internalRoutes.post('/sms/bulk', async (context) => {
   } catch (error: unknown) {
     console.error('Bulk SMS enqueue failed:', errorMessage(error));
     return context.json({ error: 'Some reminders could not be queued. Retry this batch safely.' }, 503);
+  }
+});
+
+internalRoutes.post('/sms/one-time', async (context) => {
+  const parsed = oneTimeSmsSchema.safeParse(await readJsonBody(context.req.raw));
+  if (!parsed.success) {
+    return context.json({ error: parsed.error.issues[0]?.message ?? 'Invalid one-time SMS.' }, 400);
+  }
+  try {
+    const logId = await sendOneTimeSms(parsed.data);
+    return context.json({ accepted: true, logId }, 202);
+  } catch (error: unknown) {
+    console.error('One-time SMS send failed:', errorMessage(error));
+    return context.json({ error: errorMessage(error) }, 503);
   }
 });

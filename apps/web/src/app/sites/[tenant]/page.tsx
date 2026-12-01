@@ -16,6 +16,7 @@ interface SchoolWebsite {
   phone: string | null;
   email: string | null;
   county: string | null;
+  subscription_tier: string;
   theme_colors: {
     primary?: string;
     secondary?: string;
@@ -62,7 +63,7 @@ const isHexColor = (value: string | undefined): value is string =>
 const getSchool = cache(async (tenant: string): Promise<SchoolWebsite | null> => {
   const supabase = createPublicSupabaseClient();
   const fields =
-    'name, slug, custom_domain, motto, principal_welcome, term_dates, logo_url, phone, email, county, theme_colors, website_sections';
+    'name, slug, custom_domain, motto, principal_welcome, term_dates, logo_url, phone, email, county, subscription_tier, theme_colors, website_sections';
 
   const { data: schoolBySlug, error: slugError } = await supabase
     .from('schools')
@@ -160,15 +161,26 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
             )}
             <span className="text-lg font-bold">{school.name}</span>
           </a>
-          {sections.admissions && (
-            <a
-              href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
-              className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
-              style={{ backgroundColor: primary }}
-            >
-              Apply for admission
-            </a>
-          )}
+          <div className="flex items-center gap-3">
+            {school.subscription_tier === 'enterprise' && (
+              <a
+                href={`/sites/${encodeURIComponent(school.slug)}/transport`}
+                className="rounded-lg border px-4 py-2 text-sm font-semibold"
+                style={{ color: primary, borderColor: primary }}
+              >
+                Parent transport
+              </a>
+            )}
+            {sections.admissions && (
+              <a
+                href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
+                className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
+                style={{ backgroundColor: primary }}
+              >
+                Apply for admission
+              </a>
+            )}
+          </div>
         </div>
       </header>
 

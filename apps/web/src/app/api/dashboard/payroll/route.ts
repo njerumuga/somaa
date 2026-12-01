@@ -1,0 +1,283 @@
+import { calculateKenyanPayroll } from '@somaa/shared';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
+import { getStaffContext } from '../../../../lib/staff-auth';
+
+const contractSchema = z.object({
+  action: z.literal('contract'),
+  staffId: z.string().uuid(),
+  basicSalary: z.coerce.number().finite().min(0).max(999_999_999),
+  houseAllowance: z.coerce.number().finite().min(0).max(999_999_999),
+  transportAllowance: z.coerce.number().finite().min(0).max(999_999_999),
+  kraPin: z.string().trim().toUpperCase().regex(/^[A-Z][0-9]{9}[A-Z]$/),
+  nssfNumber: z.string().trim().max(40).optional().default(''),
+  shifNumber: z.string().trim().max(40).optional().default(''),
+  bankName: z.string().trim().max(120).optional().default(''),
+  bankAccount: z.string().trim().max(60).optional().default(''),
+});
+
+const generateSchema = z.object({
+  action: z.literal('generate'),
+  year: z.number().int().min(2020).max(2200),
+  month: z.number().int().min(1).max(12),
+});
+
+const approveSchema = z.object({
+  action: z.literal('approve'),
+  runId: z.string().uuid(),
+});
+
+const requestSchema = z.discriminatedUnion('action', [
+  contractSchema,
+  generateSchema,
+  approveSchema,
+]);
+
+interface ContractRow {
+  staff_id: string;
+  basic_salary: number | string;
+  house_allowance: number | string;
+  transport_allowance: number | string;
+  kra_pin: string;
+  nssf_number: string | null;
+  shif_number: string | null;
+  bank_name: string | null;
+  bank_account: string | null;
+}
+
+interface StaffRow {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+}
+
+export async function GET() {
+  const staff = await getStaffContext(['admin', 'principal', 'bursar']);
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  const supabase = createSupabaseAdminClient();
+  const [staffResult, contractsResult, runsResult] = await Promise.all([
+    supabase
+      .from('staff_profiles')
+      .select('id, full_name, email, role, is_active')
+      .eq('school_id', staff.schoolId)
+      .eq('is_active', true)
+      .order('full_name'),
+    supabase
+      .from('staff_contracts')
+      .select('staff_id, basic_salary, house_allowance, transport_allowance, kra_pin, nssf_number, shif_number, bank_name, bank_account')
+      .eq('school_id', staff.schoolId),
+    supabase
+      .from('payroll_runs')
+      .select('id, month, year, status, created_at, approved_at')
+      .eq('school_id', staff.schoolId)
+      .order('year', { ascending: false })
+      .order('month', { ascending: false })
+      .limit(24),
+  ]);
+  const firstError = staffResult.error ?? contractsResult.error ?? runsResult.error;
+  if (firstError) {
+    console.error('Payroll workspace load failed:', firstError.message);
+    return NextResponse.json({ error: 'Could not load payroll records.' }, { status: 500 });
+  }
+
+  const staffById = new Map((staffResult.data as StaffRow[]).map((person) => [person.id, person]));
+  const contracts = (contractsResult.data as ContractRow[])
+    .filter((contract) => staffById.has(contract.staff_id))
+    .map((contract) => ({
+      ...contract,
+      basic_salary: Number(contract.basic_salary),
+      house_allowance: Number(contract.house_allowance),
+      transport_allowance: Number(contract.transport_allowance),
+      staff: staffById.get(contract.staff_id),
+    }));
+
+  const runIds = runsResult.data.map((run) => run.id);
+  const { data: itemRows, error: itemsError } = runIds.length
+    ? await supabase
+        .from('payroll_items')
+        .select('id, run_id, staff_id, gross_pay, nssf, employer_nssf, shif, housing_levy, employer_housing_levy, paye, net_pay')
+        .eq('school_id', staff.schoolId)
+        .in('run_id', runIds)
+        .range(0, 19_999)
+    : { data: [], error: null };
+  if (itemsError) {
+    console.error('Payroll items load failed:', itemsError.message);
+    return NextResponse.json({ error: 'Could not load payroll run details.' }, { status: 500 });
+  }
+
+  const historicalStaffIds = [...new Set((itemRows ?? []).map((item) => item.staff_id))];
+  const { data: itemStaff, error: itemStaffError } = historicalStaffIds.length
+    ? await supabase
+        .from('staff_profiles')
+        .select('id, full_name, email, role, is_active')
+        .eq('school_id', staff.schoolId)
+        .in('id', historicalStaffIds)
+    : { data: [], error: null };
+  if (itemStaffError) {
+    console.error('Payroll staff name lookup failed:', itemStaffError.message);
+    return NextResponse.json({ error: 'Could not load payslip staff names.' }, { status: 500 });
+  }
+  const itemStaffById = new Map((itemStaff ?? []).map((person) => [person.id, person] as const));
+
+  const itemsByRun = new Map<string, Array<Record<string, unknown>>>();
+  for (const item of itemRows ?? []) {
+    const items = itemsByRun.get(item.run_id) ?? [];
+    items.push({
+      ...item,
+      gross_pay: Number(item.gross_pay),
+      nssf: Number(item.nssf),
+      employer_nssf: Number(item.employer_nssf),
+      shif: Number(item.shif),
+      housing_levy: Number(item.housing_levy),
+      employer_housing_levy: Number(item.employer_housing_levy),
+      paye: Number(item.paye),
+      net_pay: Number(item.net_pay),
+      staff: itemStaffById.get(item.staff_id) ?? null,
+    });
+    itemsByRun.set(item.run_id, items);
+  }
+
+  return NextResponse.json({
+    staff: staffResult.data,
+    contracts,
+    runs: runsResult.data.map((run) => ({ ...run, items: itemsByRun.get(run.id) ?? [] })),
+  }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+export async function POST(request: Request) {
+  const staff = await getStaffContext(['admin', 'principal', 'bursar']);
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+  }
+  const parsed = requestSchema.safeParse(payload);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? 'Payroll request is invalid.' },
+      { status: 400 },
+    );
+  }
+
+  const supabase = createSupabaseAdminClient();
+  if (parsed.data.action === 'contract') {
+    const { data: employee, error: employeeError } = await supabase
+      .from('staff_profiles')
+      .select('id')
+      .eq('school_id', staff.schoolId)
+      .eq('id', parsed.data.staffId)
+      .eq('is_active', true)
+      .maybeSingle();
+    if (employeeError) {
+      console.error('Payroll staff validation failed:', employeeError.message);
+      return NextResponse.json({ error: 'Could not verify this staff member.' }, { status: 500 });
+    }
+    if (!employee) {
+      return NextResponse.json({ error: 'Choose an active staff member from this school.' }, { status: 400 });
+    }
+
+    const { error } = await supabase.from('staff_contracts').upsert({
+      school_id: staff.schoolId,
+      staff_id: parsed.data.staffId,
+      basic_salary: parsed.data.basicSalary,
+      house_allowance: parsed.data.houseAllowance,
+      transport_allowance: parsed.data.transportAllowance,
+      kra_pin: parsed.data.kraPin,
+      nssf_number: parsed.data.nssfNumber || null,
+      shif_number: parsed.data.shifNumber || null,
+      bank_name: parsed.data.bankName || null,
+      bank_account: parsed.data.bankAccount || null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'staff_id' });
+    if (error) {
+      console.error('Payroll contract save failed:', error.message);
+      return NextResponse.json({ error: 'Could not save this staff contract.' }, { status: 500 });
+    }
+    return NextResponse.json({ saved: true });
+  }
+
+  if (parsed.data.action === 'generate') {
+    const { data: contracts, error: contractsError } = await supabase
+      .from('staff_contracts')
+      .select('staff_id, basic_salary, house_allowance, transport_allowance')
+      .eq('school_id', staff.schoolId);
+    if (contractsError) {
+      console.error('Payroll contract load failed:', contractsError.message);
+      return NextResponse.json({ error: 'Could not load staff contracts.' }, { status: 500 });
+    }
+    const { data: employees, error: employeesError } = contracts.length
+      ? await supabase
+          .from('staff_profiles')
+          .select('id')
+          .eq('school_id', staff.schoolId)
+          .eq('is_active', true)
+          .in('id', contracts.map((contract) => contract.staff_id))
+      : { data: [], error: null };
+    if (employeesError) {
+      console.error('Payroll employee load failed:', employeesError.message);
+      return NextResponse.json({ error: 'Could not load contracted staff.' }, { status: 500 });
+    }
+
+    const activeIds = new Set((employees ?? []).map((employee) => employee.id));
+    const items = contracts
+      .filter((contract) => activeIds.has(contract.staff_id))
+      .map((contract) => {
+        const calculation = calculateKenyanPayroll({
+          basicSalary: Number(contract.basic_salary),
+          houseAllowance: Number(contract.house_allowance),
+          transportAllowance: Number(contract.transport_allowance),
+        });
+        return {
+          staff_id: contract.staff_id,
+          gross_pay: calculation.grossPay,
+          nssf: calculation.nssf,
+          employer_nssf: calculation.employerNssf,
+          shif: calculation.shif,
+          housing_levy: calculation.housingLevy,
+          employer_housing_levy: calculation.employerHousingLevy,
+          paye: calculation.paye,
+          net_pay: calculation.netPay,
+        };
+      });
+    if (!items.length) {
+      return NextResponse.json({ error: 'Add at least one active staff salary contract before generating payroll.' }, { status: 400 });
+    }
+
+    const { data: runId, error } = await supabase.rpc('create_payroll_run', {
+      p_school_id: staff.schoolId,
+      p_year: parsed.data.year,
+      p_month: parsed.data.month,
+      p_items: items,
+    });
+    if (error) {
+      console.error('Payroll run generation failed:', error.message);
+      return NextResponse.json({ error: 'Could not generate payroll. A run may already exist for this month.' }, { status: 409 });
+    }
+    return NextResponse.json({ runId }, { status: 201 });
+  }
+
+  const { data: approved, error } = await supabase.rpc('approve_payroll_run', {
+    p_school_id: staff.schoolId,
+    p_run_id: parsed.data.runId,
+    p_approved_by: staff.userId,
+  });
+  if (error) {
+    console.error('Payroll approval failed:', error.message);
+    return NextResponse.json({ error: 'Could not approve this payroll run.' }, { status: 500 });
+  }
+  if (!approved) {
+    return NextResponse.json({ error: 'This payroll run is not an approvable draft.' }, { status: 409 });
+  }
+  return NextResponse.json({ approved: true });
+}

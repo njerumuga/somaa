@@ -4,13 +4,17 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   BookOpenCheck,
+  Banknote,
+  Building2,
   CalendarDays,
   ChartNoAxesCombined,
   ClipboardList,
   Globe,
   LogOut,
   Settings,
+  ShieldCheck,
   Stethoscope,
+  BusFront,
   Wallet,
   Users,
 } from 'lucide-react';
@@ -29,6 +33,10 @@ const navigation = [
   { href: '/dashboard/fees', label: 'Fee Ledger', icon: Wallet, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
   { href: '/dashboard/fees/suspense', label: 'M-Pesa Suspense', icon: Wallet, roles: ['admin', 'bursar'] as StaffRole[] },
   { href: '/dashboard/settings', label: 'Gateway Settings', icon: Settings, roles: ['admin', 'bursar'] as StaffRole[] },
+  { href: '/dashboard/transport', label: 'Live Transport', icon: BusFront, roles: ['admin', 'principal', 'driver'] as StaffRole[] },
+  { href: '/dashboard/gate', label: 'Gate Pickups', icon: ShieldCheck, roles: ['admin', 'principal', 'gate'] as StaffRole[] },
+  { href: '/dashboard/payroll', label: 'Payroll', icon: Banknote, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
+  { href: '/dashboard/group', label: 'Campus Group', icon: Building2, roles: ['admin', 'principal'] as StaffRole[] },
 ];
 
 export function DashboardSidebar({ schoolName, role }: { schoolName: string; role: StaffRole }) {
@@ -56,7 +64,7 @@ export function DashboardSidebar({ schoolName, role }: { schoolName: string; rol
   }
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-72 lg:border-b-0 lg:border-r">
+    <aside className="print:hidden flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-72 lg:border-b-0 lg:border-r">
       <div className="border-b border-slate-100 px-5 py-5">
         <Link href="/dashboard" className="text-lg font-extrabold tracking-tight text-[#0F172A]">
           Somaa<span className="text-[#065F46]">.co.ke</span>

@@ -191,6 +191,57 @@ webhook delivery must be configured and tested in each deployment.
 
 ---
 
+## 3.8 Phase 4 Transport, Gate Security, Payroll & Campus Groups
+Apply `supabase/migrations/0006_phase_four_gps_gate_payroll.sql` after
+migrations `0001`–`0005`. It adds tenant-scoped bus routes and location
+telemetry, hashed OTP gate pickups, staff salary contracts, payroll runs/items,
+and Enterprise campus groups. All added tables have RLS enabled. Staff write
+operations are performed through authenticated server APIs using the private
+service role; the browser can read bus telemetry only through staff RLS or the
+guardian portal's scoped server API.
+
+`/dashboard/transport` lets administrators create routes and assigned drivers
+register routes for themselves and start/stop trips. The browser sends GPS updates while a trip is active;
+`bus_locations` is published through Supabase Realtime for authorized staff.
+The public school transport portal verifies a guardian phone by SMS OTP before
+showing active buses and only the linked guardian's learners. Guardian session
+tokens are stored as HMAC digests, held in an HTTP-only cookie, expire after 12
+hours, and can be revoked by signing out. Pickup codes are random six-digit,
+single-use, expire after 15 minutes, and are limited to five verification
+attempts. OTP message bodies are sent directly by the worker and are never
+persisted in `sms_logs`.
+
+The worker's protected `POST /internal/sms/one-time` endpoint is restricted to
+transport-access and gate-pickup OTP purposes. It sends directly through the
+school's Africa's Talking credentials and stores a redacted delivery record;
+bulk notifications continue through BullMQ. Configure `GATE_OTP_SECRET` with
+at least 32 random bytes in the web environment. Keep it private and stable:
+rotating it invalidates existing guardian sessions and outstanding OTPs.
+
+`/dashboard/payroll` stores confidential salary, KRA PIN, statutory IDs, and
+bank details in `staff_contracts`. The shared calculator applies the specified
+2026 NSSF, SHIF, Housing Levy, and PAYE schedule. Draft creation and approval
+are transactional RPCs; each school can have only one run per month/year, and
+approved runs are immutable through the dashboard. Employer contributions are
+shown separately from employee deductions. Confirm statutory rates with the
+relevant Kenyan agencies before live payroll processing.
+
+Enterprise administrators/principals can create a school group, invite active
+Enterprise campuses by slug, and view aggregates only after each invited
+campus's administrator/principal approves membership. Analytics contain active
+learner counts, current-term billed/paid totals, and gross payroll from the
+latest approved run. A campus can belong to at most one active group.
+
+Required Phase 4 configuration:
+- Web: `GATE_OTP_SECRET`, `WORKER_INTERNAL_URL`,
+  `WORKER_INTERNAL_TOKEN`, Supabase service role, and `REDIS_URL`.
+- Worker: `WORKER_INTERNAL_TOKEN`, Supabase service role, and each school's
+  Africa's Talking credentials.
+- Schools using SMS must configure Africa's Talking credentials in
+  `/dashboard/settings`. GPS requires HTTPS in production for browser
+  geolocation. Migrations, provider setup, Realtime publication, and live
+  provider verification are deployment responsibilities.
+
 ## 4. External API & Webhook Specifications (`apps/worker`)
 
 ### 4.1 Safaricom Daraja M-Pesa C2B Flow

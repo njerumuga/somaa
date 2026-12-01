@@ -14,6 +14,7 @@ const staffRoles: StaffRole[] = [
   'nurse',
   'librarian',
   'gate',
+  'driver',
 ];
 
 export default function LoginPage() {

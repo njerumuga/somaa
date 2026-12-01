@@ -85,3 +85,29 @@ migration). The worker also needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 `REDIS_URL`, and `WORKER_INTERNAL_TOKEN`. Local build success does not validate
 Meta, SMS, Redis, or Supabase integrations; verify those with deployment
 credentials and test webhooks before enabling them for families.
+
+## Phase 4 Transport, Gate, Payroll & Campus Analytics
+Apply `supabase/migrations/0006_phase_four_gps_gate_payroll.sql` after the
+Phase 3 migration. Enterprise school administrators can configure bus routes
+at `/dashboard/transport`; assigned drivers can register their own routes,
+start trips, and share GPS locations from an HTTPS browser. Guardians verify
+their registered Kenyan phone by SMS
+at `/sites/{tenant}/transport` to see live buses and request one-time learner
+pickup codes. Gate staff verify the learner admission number and code at
+`/dashboard/gate`. Set `GATE_OTP_SECRET` in the web environment to a private,
+stable random value of at least 32 bytes. OTP texts are sent directly and their
+contents are not persisted.
+
+Payroll contracts and monthly payslips are managed at `/dashboard/payroll`.
+The shared calculator uses the 2026 NSSF, SHIF, Housing Levy, and PAYE rates
+specified in the LLD; confirm the current statutory rates before production
+payroll. Enterprise administrators can invite campuses to a group at
+`/dashboard/group`; invited campus administrators must approve before metrics
+are included.
+
+Phase 4 requires the Supabase service role, `REDIS_URL`,
+`WORKER_INTERNAL_URL`, and matching `WORKER_INTERNAL_TOKEN` values in web and
+worker deployments. Schools must configure Africa's Talking credentials in
+`/dashboard/settings` to deliver OTP SMS. Production GPS requires HTTPS.
+Migrations and real SMS, geolocation, and Supabase Realtime integrations must
+be validated in the target deployment.
