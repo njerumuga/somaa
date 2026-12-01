@@ -107,7 +107,7 @@ async function queueSickbayNotification(schoolId: string, logId: string) {
 }
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'principal', 'nurse', 'librarian']);
+  const staff = await getStaffContext(['admin', 'principal', 'nurse', 'librarian'], 'sickbay_library');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -168,7 +168,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const staff = await getStaffContext(['admin', 'principal', 'nurse', 'librarian']);
+  const staff = await getStaffContext(['admin', 'principal', 'nurse', 'librarian'], 'sickbay_library');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

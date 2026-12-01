@@ -124,6 +124,36 @@ async function waitForStkRequest(
   return false;
 }
 
+async function waitForCheckoutTarget(
+  checkoutRequestId: string,
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+): Promise<'saas' | 'school' | null> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const [saasResult, schoolResult] = await Promise.all([
+      supabase
+        .from('saas_invoices')
+        .select('id')
+        .eq('checkout_request_id', checkoutRequestId)
+        .maybeSingle(),
+      supabase
+        .from('stk_requests')
+        .select('id')
+        .eq('checkout_request_id', checkoutRequestId)
+        .maybeSingle(),
+    ]);
+    if (saasResult.error || schoolResult.error) {
+      throw new Error(`Could not resolve STK callback: ${saasResult.error?.message ?? schoolResult.error?.message}`);
+    }
+    if (saasResult.data && schoolResult.data) {
+      throw new Error('Checkout request ID matches multiple payment records.');
+    }
+    if (saasResult.data) return 'saas';
+    if (schoolResult.data) return 'school';
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return null;
+}
+
 async function queueReceipt(input: {
   schoolId: string;
   learnerId: string | null;
@@ -312,15 +342,29 @@ mpesaRoutes.post('/stk-callback', async (context) => {
   const checkoutRequestId = callback.CheckoutRequestID;
   const resultCode = Number(callback.ResultCode);
   const supabase = getSupabaseAdmin();
+  let checkoutTarget: 'saas' | 'school' | null;
+  try {
+    checkoutTarget = await waitForCheckoutTarget(checkoutRequestId, supabase);
+  } catch (error: unknown) {
+    console.error('STK callback target lookup failed:', error instanceof Error ? error.message : 'unknown error');
+    return context.json({ ResultCode: 1, ResultDesc: 'Retry callback' }, 503);
+  }
+  if (!checkoutTarget) {
+    return context.json({ ResultCode: 1, ResultDesc: 'STK request is not yet available' }, 503);
+  }
 
   if (resultCode !== 0) {
-    try {
-      if (!(await waitForStkRequest(checkoutRequestId, supabase))) {
-        return context.json({ ResultCode: 1, ResultDesc: 'STK request is not yet available' }, 503);
+    if (checkoutTarget === 'saas') {
+      const { error } = await supabase
+        .from('saas_invoices')
+        .update({ status: 'void' })
+        .eq('checkout_request_id', checkoutRequestId)
+        .eq('status', 'unpaid');
+      if (error) {
+        console.error('Could not mark failed SaaS invoice void:', error.message);
+        return context.json({ ResultCode: 1, ResultDesc: 'Retry callback' }, 503);
       }
-    } catch (error: unknown) {
-      console.error('Failed STK callback request lookup failed:', error instanceof Error ? error.message : 'unknown error');
-      return context.json({ ResultCode: 1, ResultDesc: 'Retry callback' }, 503);
+      return context.json({ ResultCode: 0, ResultDesc: 'Subscription payment was not completed' });
     }
     const { error } = await supabase
       .from('stk_requests')
@@ -352,6 +396,21 @@ mpesaRoutes.post('/stk-callback', async (context) => {
   const paidAt = parseDarajaTime(itemValue('TransactionDate') ?? undefined);
 
   try {
+    if (checkoutTarget === 'saas') {
+      const { data, error } = await supabase.rpc('process_saas_stk_payment', {
+        p_checkout_request_id: checkoutRequestId,
+        p_mpesa_receipt: receiptNumber,
+        p_amount_kes: amount,
+        p_paid_at: paidAt,
+      });
+      if (error) throw new Error(`Could not process SaaS subscription payment: ${error.message}`);
+      const result = Array.isArray(data) ? data[0] : data;
+      if (result !== 'paid' && result !== 'already_paid') {
+        throw new Error(`SaaS subscription callback requires review (${String(result)}).`);
+      }
+      return context.json({ ResultCode: 0, ResultDesc: 'Subscription payment accepted' });
+    }
+
     if (!(await waitForStkRequest(checkoutRequestId, supabase))) {
       return context.json({ ResultCode: 1, ResultDesc: 'STK request is not yet available' }, 503);
     }

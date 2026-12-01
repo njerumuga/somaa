@@ -34,7 +34,7 @@ const requestSchema = z.discriminatedUnion('action', [
 ]);
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'principal', 'driver']);
+  const staff = await getStaffContext(['admin', 'principal', 'driver'], 'live_bus_gps');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -109,7 +109,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const staff = await getStaffContext(['admin', 'principal', 'driver']);
+  const staff = await getStaffContext(['admin', 'principal', 'driver'], 'live_bus_gps');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

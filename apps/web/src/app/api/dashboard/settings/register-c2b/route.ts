@@ -4,7 +4,7 @@ import { getStaffContext } from '../../../../../lib/staff-auth';
 import { requestWorker, workerError } from '../../../../../lib/worker-client';
 
 export async function POST() {
-  const staff = await getStaffContext(['admin', 'bursar']);
+  const staff = await getStaffContext(['admin', 'bursar'], 'mpesa_reconciliation');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

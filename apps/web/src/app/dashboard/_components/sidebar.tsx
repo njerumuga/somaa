@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ChartNoAxesCombined,
   ClipboardList,
+  CreditCard,
   Globe,
   LogOut,
   Settings,
@@ -24,6 +25,7 @@ import { createBrowserSupabaseClient } from '../../../lib/supabase-browser';
 
 const navigation = [
   { href: '/dashboard', label: 'Overview', icon: ChartNoAxesCombined, roles: [] as StaffRole[] },
+  { href: '/dashboard/billing', label: 'Subscription & Billing', icon: CreditCard, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
   { href: '/dashboard/website', label: 'Website Builder', icon: Globe, roles: ['admin'] as StaffRole[] },
   { href: '/dashboard/students', label: 'Students & Streams', icon: Users, roles: ['admin', 'principal'] as StaffRole[] },
   { href: '/dashboard/admissions', label: 'Admissions', icon: ClipboardList, roles: ['admin', 'principal'] as StaffRole[] },

@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { normalizeKenyanPhone } from '@somaa/shared';
+import {
+  canAccessFeature,
+  getEffectiveSubscriptionStatus,
+  normalizeKenyanPhone,
+} from '@somaa/shared';
 import { z } from 'zod';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
@@ -43,7 +47,7 @@ export async function POST(request: Request) {
   if (parsed.data.audience === 'public') {
     const { data: school, error: schoolError } = await supabase
       .from('schools')
-      .select('id, is_active')
+      .select('id, is_active, subscription_tier, subscription_status, trial_ends_at')
       .eq('slug', parsed.data.schoolSlug.toLowerCase())
       .eq('is_active', true)
       .maybeSingle();
@@ -52,6 +56,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'M-Pesa payments are temporarily unavailable.' }, { status: 503 });
     }
     if (!school) return NextResponse.json({ error: 'Unable to start a payment for these details.' }, { status: 404 });
+    const subscriptionStatus = getEffectiveSubscriptionStatus(
+      school.subscription_status,
+      school.trial_ends_at,
+    );
+    if (!canAccessFeature(school.subscription_tier, subscriptionStatus, 'mpesa_reconciliation')) {
+      return NextResponse.json({ error: 'This school does not have an active Growth or Enterprise subscription.' }, { status: 403 });
+    }
 
     const { data: learner, error: learnerError } = await supabase
       .from('learners')
@@ -98,7 +109,10 @@ export async function POST(request: Request) {
     schoolId = school.id;
     invoiceId = invoice.id;
   } else {
-    const staff = await getStaffContext(['admin', 'principal', 'bursar']);
+    const staff = await getStaffContext(
+      ['admin', 'principal', 'bursar'],
+      'mpesa_reconciliation',
+    );
     if (staff.authorized === false) {
       return NextResponse.json({ error: staff.message }, { status: staff.status });
     }

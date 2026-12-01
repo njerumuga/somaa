@@ -2,6 +2,12 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { z } from 'zod';
+import {
+  canAccessFeature,
+  getEffectiveSubscriptionStatus,
+  type SubscriptionStatus,
+  type SubscriptionTier,
+} from '@somaa/shared';
 import { createPublicSupabaseClient } from '../../../lib/supabase';
 import { PublicFeePaymentWidget } from './public-fee-payment-widget';
 
@@ -16,7 +22,9 @@ interface SchoolWebsite {
   phone: string | null;
   email: string | null;
   county: string | null;
-  subscription_tier: string;
+  subscription_tier: SubscriptionTier;
+  subscription_status: SubscriptionStatus;
+  trial_ends_at: string;
   theme_colors: {
     primary?: string;
     secondary?: string;
@@ -63,7 +71,7 @@ const isHexColor = (value: string | undefined): value is string =>
 const getSchool = cache(async (tenant: string): Promise<SchoolWebsite | null> => {
   const supabase = createPublicSupabaseClient();
   const fields =
-    'name, slug, custom_domain, motto, principal_welcome, term_dates, logo_url, phone, email, county, subscription_tier, theme_colors, website_sections';
+    'name, slug, custom_domain, motto, principal_welcome, term_dates, logo_url, phone, email, county, subscription_tier, subscription_status, trial_ends_at, theme_colors, website_sections';
 
   const { data: schoolBySlug, error: slugError } = await supabase
     .from('schools')
@@ -88,6 +96,20 @@ const getSchool = cache(async (tenant: string): Promise<SchoolWebsite | null> =>
 
   if (domainError) {
     throw new Error(`Could not load school website: ${domainError.message}`);
+  }
+
+  if (
+    schoolByDomain
+    && !canAccessFeature(
+      schoolByDomain.subscription_tier,
+      getEffectiveSubscriptionStatus(
+        schoolByDomain.subscription_status,
+        schoolByDomain.trial_ends_at,
+      ),
+      'custom_domain',
+    )
+  ) {
+    return null;
   }
 
   return schoolByDomain as SchoolWebsite | null;
@@ -130,6 +152,25 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
   }
 
   const sections = school.website_sections ?? {};
+  const effectiveSubscriptionStatus = getEffectiveSubscriptionStatus(
+    school.subscription_status,
+    school.trial_ends_at,
+  );
+  const canUseAdmissions = canAccessFeature(
+    school.subscription_tier,
+    effectiveSubscriptionStatus,
+    'online_admissions',
+  );
+  const canUseMpesa = canAccessFeature(
+    school.subscription_tier,
+    effectiveSubscriptionStatus,
+    'mpesa_reconciliation',
+  );
+  const canUseTransport = canAccessFeature(
+    school.subscription_tier,
+    effectiveSubscriptionStatus,
+    'live_bus_gps',
+  );
   const primary = isHexColor(school.theme_colors?.primary)
     ? school.theme_colors.primary
     : '#065F46';
@@ -162,7 +203,7 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
             <span className="text-lg font-bold">{school.name}</span>
           </a>
           <div className="flex items-center gap-3">
-            {school.subscription_tier === 'enterprise' && (
+            {canUseTransport && (
               <a
                 href={`/sites/${encodeURIComponent(school.slug)}/transport`}
                 className="rounded-lg border px-4 py-2 text-sm font-semibold"
@@ -171,7 +212,7 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
                 Parent transport
               </a>
             )}
-            {sections.admissions && (
+            {sections.admissions && canUseAdmissions && (
               <a
                 href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
                 className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
@@ -204,7 +245,7 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
                 {school.motto}
               </p>
             )}
-            {sections.admissions && (
+            {sections.admissions && canUseAdmissions && (
               <a
                 href={`/sites/${encodeURIComponent(school.slug)}/admissions`}
                 className="mt-8 inline-flex rounded-lg px-6 py-3 font-semibold text-white"
@@ -243,14 +284,14 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
               </p>
             </section>
           )}
-          {(sections.fee_downloads || Boolean(admissionNumber)) && (
+          {(sections.fee_downloads || Boolean(admissionNumber)) && canUseMpesa && (
             <PublicFeePaymentWidget
               schoolSlug={school.slug}
               primaryColor={primary}
               defaultAdmissionNumber={admissionNumber}
             />
           )}
-          {sections.admissions && (
+          {sections.admissions && canUseAdmissions && (
             <section className="rounded-2xl border border-slate-200 p-6">
               <h2 className="text-lg font-bold">Admissions</h2>
               <p className="mt-3 text-sm leading-6 text-slate-600">Submit an online application for {school.name}.</p>

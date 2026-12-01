@@ -79,7 +79,9 @@ export async function initiateDarajaStkPush(
   gateway: SchoolGateway,
   redis: Redis,
   input: {
-    admissionNumber: string;
+    admissionNumber?: string;
+    accountReference?: string;
+    transactionDescription?: string;
     phoneE164: string;
     amount: number;
   },
@@ -98,8 +100,13 @@ export async function initiateDarajaStkPush(
   if (!/^254[17]\d{8}$/.test(phoneNumber)) {
     throw new Error('Use a valid Kenyan mobile number.');
   }
-  if (input.admissionNumber.length > 12) {
-    throw new Error('The learner admission number is too long for M-Pesa AccountReference.');
+  const accountReference = input.accountReference ?? input.admissionNumber;
+  if (!accountReference || accountReference.length > 12) {
+    throw new Error('M-Pesa AccountReference must contain between 1 and 12 characters.');
+  }
+  const transactionDescription = input.transactionDescription ?? 'School fee';
+  if (transactionDescription.length > 13) {
+    throw new Error('M-Pesa TransactionDesc must contain no more than 13 characters.');
   }
 
   const timestamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
@@ -128,8 +135,8 @@ export async function initiateDarajaStkPush(
         PartyB: shortcode,
         PhoneNumber: phoneNumber,
         CallBackURL: callbackUrl.toString(),
-        AccountReference: input.admissionNumber,
-        TransactionDesc: 'School fees payment',
+        AccountReference: accountReference,
+        TransactionDesc: transactionDescription,
       }),
       signal: AbortSignal.timeout(20000),
     },

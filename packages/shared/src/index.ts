@@ -1,6 +1,78 @@
 import { z } from 'zod';
 
 export type SubscriptionTier = 'starter' | 'growth' | 'enterprise';
+export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'suspended';
+export type SubscriptionFeature =
+  | 'website_builder'
+  | 'students_streams'
+  | 'attendance'
+  | 'exams_report_cards'
+  | 'manual_fee_ledger'
+  | 'mpesa_reconciliation'
+  | 'whatsapp_parent_bot'
+  | 'online_admissions'
+  | 'bulk_sms'
+  | 'sickbay_library'
+  | 'payroll'
+  | 'custom_domain'
+  | 'live_bus_gps'
+  | 'gate_pickup'
+  | 'campus_analytics';
+
+export const TIER_PRICING_KES = {
+  starter: 50,
+  growth: 100,
+  enterprise: 150,
+} as const satisfies Record<SubscriptionTier, number>;
+
+const TIER_RANK: Record<SubscriptionTier, number> = {
+  starter: 0,
+  growth: 1,
+  enterprise: 2,
+};
+
+const FEATURE_MINIMUM_TIER: Record<SubscriptionFeature, SubscriptionTier> = {
+  website_builder: 'starter',
+  students_streams: 'starter',
+  attendance: 'starter',
+  exams_report_cards: 'starter',
+  manual_fee_ledger: 'starter',
+  mpesa_reconciliation: 'growth',
+  whatsapp_parent_bot: 'growth',
+  online_admissions: 'growth',
+  bulk_sms: 'growth',
+  sickbay_library: 'growth',
+  payroll: 'growth',
+  custom_domain: 'enterprise',
+  live_bus_gps: 'enterprise',
+  gate_pickup: 'enterprise',
+  campus_analytics: 'enterprise',
+};
+
+export function requiredTierForFeature(feature: SubscriptionFeature): SubscriptionTier {
+  return FEATURE_MINIMUM_TIER[feature];
+}
+
+export function getEffectiveSubscriptionStatus(
+  status: SubscriptionStatus,
+  trialEndsAt: string | null,
+  now: number = Date.now(),
+): SubscriptionStatus {
+  if (status !== 'trialing') return status;
+  const trialEnd = trialEndsAt ? Date.parse(trialEndsAt) : Number.NaN;
+  return Number.isFinite(trialEnd) && trialEnd > now ? 'trialing' : 'past_due';
+}
+
+export function canAccessFeature(
+  tier: SubscriptionTier,
+  status: SubscriptionStatus,
+  feature: SubscriptionFeature,
+): boolean {
+  return (
+    (status === 'trialing' || status === 'active') &&
+    TIER_RANK[tier] >= TIER_RANK[requiredTierForFeature(feature)]
+  );
+}
 
 export type StaffRole =
   | 'admin'
@@ -44,6 +116,8 @@ export interface SchoolTenant {
   theme_colors: SchoolThemeColors;
   website_sections: WebsiteSectionsConfig;
   subscription_tier: SubscriptionTier;
+  subscription_status?: SubscriptionStatus;
+  trial_ends_at?: string;
 }
 
 export interface SchoolOnboardingInput {

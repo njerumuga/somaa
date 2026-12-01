@@ -1,4 +1,12 @@
-import type { StaffRole } from '@somaa/shared';
+import {
+  canAccessFeature,
+  getEffectiveSubscriptionStatus,
+  requiredTierForFeature,
+  type StaffRole,
+  type SubscriptionFeature,
+  type SubscriptionTier,
+} from '@somaa/shared';
+import { createSupabaseAdminClient } from './supabase-admin';
 import { createServerSupabaseClient } from './supabase-server';
 
 export type StaffContextResult =
@@ -10,12 +18,15 @@ export type StaffContextResult =
     }
   | {
       authorized: false;
-      status: 401 | 403;
+      status: 401 | 403 | 503;
       message: string;
+      subscriptionRequired?: boolean;
+      requiredTier?: SubscriptionTier;
     };
 
 export async function getStaffContext(
   allowedRoles: readonly StaffRole[],
+  feature: SubscriptionFeature | null = 'students_streams',
 ): Promise<StaffContextResult> {
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.getUser();
@@ -48,6 +59,42 @@ export async function getStaffContext(
       status: 403,
       message: 'You do not have permission to access this school workspace.',
     };
+  }
+
+  if (feature) {
+    const { data: school, error: schoolError } = await createSupabaseAdminClient()
+      .from('schools')
+      .select('is_active, subscription_tier, subscription_status, trial_ends_at')
+      .eq('id', schoolId)
+      .maybeSingle();
+    if (schoolError) {
+      console.error('Subscription access check failed:', schoolError.message);
+      return {
+        authorized: false,
+        status: 503,
+        message: 'Could not verify the school subscription.',
+      };
+    }
+    if (!school?.is_active) {
+      return {
+        authorized: false,
+        status: 403,
+        message: 'This school workspace is inactive.',
+      };
+    }
+    const effectiveStatus = getEffectiveSubscriptionStatus(
+      school.subscription_status,
+      school.trial_ends_at,
+    );
+    if (!canAccessFeature(school.subscription_tier, effectiveStatus, feature)) {
+      return {
+        authorized: false,
+        status: 403,
+        message: 'This feature requires an active subscription on a higher plan.',
+        subscriptionRequired: true,
+        requiredTier: requiredTierForFeature(feature),
+      };
+    }
   }
 
   return {

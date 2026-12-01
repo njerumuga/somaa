@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import PDFDocument from 'pdfkit';
-import { normalizeKenyanPhone } from '@somaa/shared';
+import {
+  canAccessFeature,
+  getEffectiveSubscriptionStatus,
+  normalizeKenyanPhone,
+} from '@somaa/shared';
 import { getSupabaseAdmin } from '../lib/runtime';
 
 export interface WhatsAppMessageJob {
@@ -477,13 +481,21 @@ export async function processWhatsAppMessage(job: WhatsAppMessageJob): Promise<v
   const supabase = getSupabaseAdmin();
   const { data: school, error: schoolError } = await supabase
     .from('schools')
-    .select('id, name, slug, custom_domain, motto, county, theme_colors')
+    .select('id, name, slug, custom_domain, motto, county, theme_colors, subscription_tier, subscription_status, trial_ends_at')
     .eq('id', guardian.school_id)
     .eq('is_active', true)
     .maybeSingle();
   if (schoolError) throw new Error(`Could not load guardian school: ${schoolError.message}`);
   if (!school) {
     await sendText(job.phoneNumberId, senderPhone, 'This school account is not currently active. Please contact the school office.');
+    return;
+  }
+  if (!canAccessFeature(
+    school.subscription_tier,
+    getEffectiveSubscriptionStatus(school.subscription_status, school.trial_ends_at),
+    'whatsapp_parent_bot',
+  )) {
+    await sendText(job.phoneNumberId, senderPhone, `${school.name}: Parent WhatsApp services are unavailable while the school's Somaa subscription is inactive.`);
     return;
   }
 

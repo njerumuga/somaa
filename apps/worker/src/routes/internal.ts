@@ -1,7 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { initiateSchoolStkPush, registerSchoolC2bUrls } from '../services/stk';
+import {
+  initiateSchoolStkPush,
+  initiateSomaaSubscriptionStkPush,
+  registerSchoolC2bUrls,
+} from '../services/stk';
 import { queueSmsMessage, sendOneTimeSms } from '../services/sms';
 
 const stkRequestSchema = z.object({
@@ -12,6 +16,12 @@ const stkRequestSchema = z.object({
 });
 
 const schoolSchema = z.object({ schoolId: z.string().uuid() });
+
+const subscriptionStkSchema = z.object({
+  schoolId: z.string().uuid(),
+  invoiceId: z.string().uuid(),
+  phone: z.string().trim().min(8).max(24),
+});
 
 const bulkSmsSchema = z.object({
   messages: z.array(
@@ -79,6 +89,18 @@ internalRoutes.post('/payments/stk-push', async (context) => {
       { error: message },
       message.startsWith('Too many payment prompts') ? 429 : 400,
     );
+  }
+});
+
+internalRoutes.post('/subscriptions/stk-push', async (context) => {
+  const parsed = subscriptionStkSchema.safeParse(await readJsonBody(context.req.raw));
+  if (!parsed.success) return context.json({ error: 'Invalid subscription payment request.' }, 400);
+  try {
+    const result = await initiateSomaaSubscriptionStkPush(parsed.data);
+    return context.json(result, 202);
+  } catch (error: unknown) {
+    console.error('Somaa subscription STK request failed:', errorMessage(error));
+    return context.json({ error: errorMessage(error) }, 400);
   }
 });
 

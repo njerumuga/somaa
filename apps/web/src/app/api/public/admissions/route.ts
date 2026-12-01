@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { admissionApplicationSchema, normalizeKenyanPhone } from '@somaa/shared';
+import {
+  admissionApplicationSchema,
+  canAccessFeature,
+  getEffectiveSubscriptionStatus,
+  normalizeKenyanPhone,
+} from '@somaa/shared';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { enforceRateLimit } from '../../../../lib/redis';
 import { requestIpHash } from '../../../../lib/request-ip';
@@ -51,7 +56,7 @@ export async function POST(request: Request) {
   const supabase = createSupabaseAdminClient();
   const { data: school, error: schoolError } = await supabase
     .from('schools')
-    .select('id, website_sections')
+    .select('id, website_sections, subscription_tier, subscription_status, trial_ends_at')
     .eq('slug', schoolSlug)
     .eq('is_active', true)
     .maybeSingle();
@@ -61,6 +66,13 @@ export async function POST(request: Request) {
   }
   if (!school || school.website_sections?.admissions === false) {
     return NextResponse.json({ error: 'Admissions are not currently available for this school.' }, { status: 404 });
+  }
+  if (!canAccessFeature(
+    school.subscription_tier,
+    getEffectiveSubscriptionStatus(school.subscription_status, school.trial_ends_at),
+    'online_admissions',
+  )) {
+    return NextResponse.json({ error: 'Online admissions are not currently available for this school.' }, { status: 404 });
   }
 
   try {

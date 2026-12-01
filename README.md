@@ -111,3 +111,21 @@ worker deployments. Schools must configure Africa's Talking credentials in
 `/dashboard/settings` to deliver OTP SMS. Production GPS requires HTTPS.
 Migrations and real SMS, geolocation, and Supabase Realtime integrations must
 be validated in the target deployment.
+
+## SaaS Subscription & Billing
+Apply `supabase/migrations/0007_saas_subscriptions.sql` after the Phase 4
+migration. New schools receive a 14-day trial. `/dashboard/billing` shows the
+current subscription, active learner count, tier estimates, termly invoice
+history, and accepts plan payments by M-Pesa STK Push. Termly prices are KES 50
+(Starter), KES 100 (Growth), and KES 150 (Enterprise) per active learner.
+Confirmed STK callbacks mark the invoice paid and activate the selected tier.
+Dashboard routes and server APIs enforce tier and subscription status; upgrade
+prompts link school administrators to billing.
+
+Configure these private worker values for Somaa's master Daraja account:
+`DARAJA_ENV`, `DARAJA_BUSINESS_TYPE`, `DARAJA_SHORTCODE`, `DARAJA_PASSKEY`,
+`DARAJA_CONSUMER_KEY`, and `DARAJA_CONSUMER_SECRET`. The worker also requires
+`WORKER_PUBLIC_URL`, `DARAJA_WEBHOOK_SECRET`, and `WORKER_INTERNAL_TOKEN`.
+Never expose master credentials through `NEXT_PUBLIC_` variables. Real STK
+payments require a production HTTPS worker callback and must be tested with
+the intended Daraja account before enabling billing.

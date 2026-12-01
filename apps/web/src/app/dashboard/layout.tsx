@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { createSupabaseAdminClient } from '../../lib/supabase-admin';
 import { getStaffContext } from '../../lib/staff-auth';
 import { DashboardSidebar } from './_components/sidebar';
+import { SubscriptionAccess } from './_components/subscription-access';
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const staff = await getStaffContext([
@@ -14,12 +15,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     'librarian',
     'gate',
     'driver',
-  ]);
+  ], null);
   if (staff.authorized === false) redirect('/login');
 
   const { data: school, error: schoolError } = await createSupabaseAdminClient()
     .from('schools')
-    .select('name, slug')
+    .select('name, slug, subscription_tier, subscription_status, trial_ends_at')
     .eq('id', staff.schoolId)
     .single();
 
@@ -30,7 +31,15 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   return (
     <div className="min-h-screen bg-slate-50 lg:flex">
       <DashboardSidebar schoolName={school.name} role={staff.role} />
-      <main className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">{children}</main>
+      <main className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
+        <SubscriptionAccess
+          tier={school.subscription_tier}
+          status={school.subscription_status}
+          trialEndsAt={school.trial_ends_at}
+        >
+          {children}
+        </SubscriptionAccess>
+      </main>
     </div>
   );
 }

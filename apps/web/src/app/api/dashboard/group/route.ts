@@ -20,7 +20,7 @@ const requestSchema = z.discriminatedUnion('action', [
 ]);
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'principal']);
+  const staff = await getStaffContext(['admin', 'principal'], 'campus_analytics');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -114,7 +114,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const staff = await getStaffContext(['admin', 'principal']);
+  const staff = await getStaffContext(['admin', 'principal'], 'campus_analytics');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

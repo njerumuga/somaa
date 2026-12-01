@@ -3,7 +3,7 @@ import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'principal']);
+  const staff = await getStaffContext(['admin', 'principal'], 'online_admissions');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

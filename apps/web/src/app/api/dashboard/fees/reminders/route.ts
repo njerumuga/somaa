@@ -18,7 +18,7 @@ function formatKes(amount: number): string {
 }
 
 export async function POST(request: Request) {
-  const staff = await getStaffContext(['admin', 'principal', 'bursar']);
+  const staff = await getStaffContext(['admin', 'principal', 'bursar'], 'bulk_sms');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

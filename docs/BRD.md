@@ -61,9 +61,14 @@ Somaa is a cloud-native, multi-tenant Software-as-a-Service (SaaS) platform engi
 
 | Tier | Rate (KES / Learner / Term) | Entitled Modules |
 | :--- | :--- | :--- |
-| **Starter** | KES 100 | No-code `.somaa.co.ke` website, student/staff records, attendance, CBC/numerical grading, bulk PDF report cards, manual fee invoicing. |
-| **Growth** | KES 180 | Everything in Starter + Automated M-Pesa C2B & STK Push reconciliation, WhatsApp parent bot, online admissions, bulk SMS, sickbay & library logs, payroll. |
-| **Enterprise** | KES 250 | Everything in Growth + `custom.ac.ke` domain mapping, live school bus GPS tracking, OTP/QR gate pickup security, multi-campus director dashboard. |
+| **Starter** | KES 50 | No-code `.somaa.co.ke` website, student/staff records, attendance, CBC/numerical grading, bulk PDF report cards, manual fee invoicing. |
+| **Growth** | KES 100 | Everything in Starter + Automated M-Pesa C2B & STK Push reconciliation, WhatsApp parent bot, online admissions, bulk SMS, sickbay & library logs, payroll. |
+| **Enterprise** | KES 150 | Everything in Growth + `custom.ac.ke` domain mapping, live school bus GPS tracking, OTP/QR gate pickup security, multi-campus director dashboard. |
+
+Schools receive a 14-day trial. Termly Somaa subscription invoices are
+calculated from the active learner count multiplied by the selected tier rate
+and can be paid by M-Pesa STK Push. A confirmed payment activates the selected
+tier for the school.
 
 ---
 

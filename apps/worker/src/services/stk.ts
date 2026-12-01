@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { normalizeKenyanPhone } from '@somaa/shared';
+import {
+  canAccessFeature,
+  getEffectiveSubscriptionStatus,
+  normalizeKenyanPhone,
+} from '@somaa/shared';
 import { getRedis, getSupabaseAdmin } from '../lib/runtime';
 import {
   initiateDarajaStkPush,
@@ -31,6 +35,23 @@ export async function initiateSchoolStkPush(input: {
     .maybeSingle();
   if (invoiceError) throw new Error(`Could not validate invoice: ${invoiceError.message}`);
   if (!invoice) throw new Error('The selected invoice is unavailable.');
+
+  const { data: school, error: schoolError } = await supabase
+    .from('schools')
+    .select('is_active, subscription_tier, subscription_status, trial_ends_at')
+    .eq('id', input.schoolId)
+    .maybeSingle();
+  if (schoolError) throw new Error(`Could not verify the school subscription: ${schoolError.message}`);
+  if (
+    !school?.is_active
+    || !canAccessFeature(
+      school.subscription_tier,
+      getEffectiveSubscriptionStatus(school.subscription_status, school.trial_ends_at),
+      'mpesa_reconciliation',
+    )
+  ) {
+    throw new Error('M-Pesa fee payment prompts require an active Growth or Enterprise subscription.');
+  }
 
   const amount = Number(invoice.balance);
   if (!Number.isSafeInteger(amount) || amount < 1) {
@@ -151,6 +172,103 @@ export async function initiateSchoolStkPush(input: {
       `;
       await redis.eval(releaseScript, 1, cooldownKey, cooldownToken);
     }
+  }
+}
+
+export async function initiateSomaaSubscriptionStkPush(input: {
+  schoolId: string;
+  invoiceId: string;
+  phone: string;
+}) {
+  const phoneE164 = normalizeKenyanPhone(input.phone);
+  if (!phoneE164) throw new Error('Enter a valid Kenyan mobile number.');
+
+  const redis = getRedis();
+  const lockKey = `saas:stk:${input.schoolId}`;
+  const lockToken = randomUUID();
+  const lock = await redis.set(lockKey, lockToken, 'EX', 90, 'NX');
+  if (lock !== 'OK') throw new Error('A subscription payment prompt is already being sent.');
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: pendingInvoice, error: pendingInvoiceError } = await supabase
+      .from('saas_invoices')
+      .select('invoice_number')
+      .eq('school_id', input.schoolId)
+      .eq('status', 'unpaid')
+      .not('checkout_request_id', 'is', null)
+      .limit(1)
+      .maybeSingle();
+    if (pendingInvoiceError) {
+      throw new Error(`Could not check for pending Somaa payment: ${pendingInvoiceError.message}`);
+    }
+    if (pendingInvoice) throw new Error('A subscription payment prompt is already awaiting confirmation.');
+
+    const { data: invoice, error: invoiceError } = await supabase
+      .from('saas_invoices')
+      .select('id, school_id, invoice_number, amount_kes, status, checkout_request_id')
+      .eq('school_id', input.schoolId)
+      .eq('id', input.invoiceId)
+      .maybeSingle();
+    if (invoiceError) throw new Error(`Could not load Somaa invoice: ${invoiceError.message}`);
+    if (!invoice || invoice.status !== 'unpaid') throw new Error('This subscription invoice is not payable.');
+    if (invoice.checkout_request_id) {
+      throw new Error('A payment prompt is already pending for this invoice.');
+    }
+
+    const environment = process.env.DARAJA_ENV;
+    if (environment !== 'sandbox' && environment !== 'production') {
+      throw new Error('DARAJA_ENV must be set to sandbox or production.');
+    }
+    const businessType = process.env.DARAJA_BUSINESS_TYPE ?? 'paybill';
+    if (businessType !== 'paybill' && businessType !== 'till') {
+      throw new Error('DARAJA_BUSINESS_TYPE must be paybill or till.');
+    }
+    const masterGateway: SchoolGateway = {
+      school_id: 'somaa-platform',
+      mpesa_env: environment,
+      mpesa_business_type: businessType,
+      mpesa_shortcode: process.env.DARAJA_SHORTCODE ?? null,
+      mpesa_passkey: process.env.DARAJA_PASSKEY ?? null,
+      mpesa_consumer_key: process.env.DARAJA_CONSUMER_KEY ?? null,
+      mpesa_consumer_secret: process.env.DARAJA_CONSUMER_SECRET ?? null,
+    };
+    const amount = Number(invoice.amount_kes);
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      throw new Error('The subscription invoice must have a positive whole-KES amount.');
+    }
+
+    const darajaResponse = await initiateDarajaStkPush(masterGateway, redis, {
+      accountReference: `S${invoice.id.replace(/-/g, '').slice(0, 11)}`,
+      transactionDescription: 'Somaa sub',
+      phoneE164,
+      amount,
+    });
+    const { data: updated, error: updateError } = await supabase
+      .from('saas_invoices')
+      .update({ checkout_request_id: darajaResponse.CheckoutRequestID })
+      .eq('school_id', input.schoolId)
+      .eq('id', invoice.id)
+      .eq('status', 'unpaid')
+      .is('checkout_request_id', null)
+      .select('id')
+      .maybeSingle();
+    if (updateError || !updated) {
+      throw new Error(`Daraja accepted the prompt but the invoice state could not be saved: ${updateError?.message ?? 'invoice changed'}`);
+    }
+
+    return {
+      checkoutRequestId: darajaResponse.CheckoutRequestID,
+      amount,
+      message: darajaResponse.CustomerMessage ?? darajaResponse.ResponseDescription,
+    };
+  } finally {
+    await redis.eval(
+      'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end',
+      1,
+      lockKey,
+      lockToken,
+    );
   }
 }
 

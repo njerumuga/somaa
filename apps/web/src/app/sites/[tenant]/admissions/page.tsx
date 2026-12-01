@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { canAccessFeature, getEffectiveSubscriptionStatus } from '@somaa/shared';
 import { createPublicSupabaseClient } from '../../../../lib/supabase';
 import { AdmissionsForm } from './admissions-form';
 
@@ -10,13 +11,21 @@ export default async function SchoolAdmissionsPage({
   const { tenant } = await params;
   const { data: school, error } = await createPublicSupabaseClient()
     .from('schools')
-    .select('name, slug, county, motto, theme_colors, website_sections')
+    .select('name, slug, county, motto, theme_colors, website_sections, subscription_tier, subscription_status, trial_ends_at')
     .eq('slug', tenant)
     .eq('is_active', true)
     .maybeSingle();
 
   if (error) throw new Error(`Could not load school admissions page: ${error.message}`);
-  if (!school || school.website_sections?.admissions === false) notFound();
+  if (
+    !school
+    || school.website_sections?.admissions === false
+    || !canAccessFeature(
+      school.subscription_tier,
+      getEffectiveSubscriptionStatus(school.subscription_status, school.trial_ends_at),
+      'online_admissions',
+    )
+  ) notFound();
 
   const configuredPrimary = school.theme_colors?.primary;
   const primaryColor =

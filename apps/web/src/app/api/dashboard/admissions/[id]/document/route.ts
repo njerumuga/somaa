@@ -7,7 +7,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const staff = await getStaffContext(['admin', 'principal']);
+  const staff = await getStaffContext(['admin', 'principal'], 'online_admissions');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

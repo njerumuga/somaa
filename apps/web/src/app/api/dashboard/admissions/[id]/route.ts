@@ -12,7 +12,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const staff = await getStaffContext(['admin']);
+  const staff = await getStaffContext(['admin'], 'online_admissions');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

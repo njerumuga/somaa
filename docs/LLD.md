@@ -242,6 +242,39 @@ Required Phase 4 configuration:
   geolocation. Migrations, provider setup, Realtime publication, and live
   provider verification are deployment responsibilities.
 
+## 3.9 SaaS Subscription & Billing
+Apply `supabase/migrations/0007_saas_subscriptions.sql` after migration `0006`.
+It adds the 14-day trial and subscription status fields to `schools`, plus
+tenant-scoped `saas_invoices`. Authenticated school admins, principals, and
+bursars can read only their own invoice history through RLS; invoice writes
+and payment processing are service-role-only. `process_saas_stk_payment`
+locks the invoice, verifies the callback amount and receipt, then atomically
+marks it paid and activates the tier recorded on that invoice.
+
+The shared `TIER_PRICING_KES` values are Starter 50, Growth 100, and Enterprise
+150 per active learner per term. `/dashboard/billing` calculates the estimate
+from the server-side active learner count and current academic term, reuses
+unpaid invoices, and displays the trial/term countdown and invoice history.
+Plan changes take effect only after a successful M-Pesa callback. Daraja
+callback handling distinguishes school fee `stk_requests` from `saas_invoices`;
+cancelled subscription prompts void their invoice, while repeated successful
+callbacks are idempotent.
+
+`canAccessFeature` is the shared source of truth for tier entitlement. The
+dashboard layout displays an upgrade card for unavailable modules, and
+authenticated API routes independently enforce both tier and subscription
+status. Public online admissions, M-Pesa payment prompts, WhatsApp commands,
+and custom-domain websites are also gated by their required tier.
+
+Somaa subscription STK prompts use the platform's master Daraja account,
+separate from school gateway credentials. Configure these private values in
+the worker environment: `DARAJA_ENV` (`sandbox` or `production`),
+`DARAJA_BUSINESS_TYPE` (`paybill` or `till`), `DARAJA_SHORTCODE`,
+`DARAJA_PASSKEY`, `DARAJA_CONSUMER_KEY`, and `DARAJA_CONSUMER_SECRET`. The
+worker also needs the existing HTTPS `WORKER_PUBLIC_URL`,
+`DARAJA_WEBHOOK_SECRET`, `WORKER_INTERNAL_TOKEN`, Supabase service role, and
+Redis. Never place master Daraja secrets in `NEXT_PUBLIC_` variables.
+
 ## 4. External API & Webhook Specifications (`apps/worker`)
 
 ### 4.1 Safaricom Daraja M-Pesa C2B Flow
