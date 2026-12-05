@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck, GraduationCap, LoaderCircle, Wallet } from 'lucide-react';
+import { AssessmentHub } from '../../../components/portal/assessment-hub';
 
 interface ChildOption {
   id: string;
@@ -142,6 +143,8 @@ export default function ParentPortalPage() {
               <h2 className="text-xl font-bold text-[#0F172A]">{data.selectedChild.name}</h2>
               <p className="mt-1 text-sm text-slate-600">{data.selectedChild.school.name} · {data.selectedChild.grade} · Admission {data.selectedChild.admissionNumber}</p>
             </section>
+
+            <AssessmentHub role="parent" />
 
             <div className="mt-5 grid gap-4 md:grid-cols-3">
               <section className="print:hidden rounded-xl border border-slate-200 bg-white p-5">

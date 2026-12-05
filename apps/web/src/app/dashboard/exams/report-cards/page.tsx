@@ -22,6 +22,7 @@ interface LearnerReport {
   first_name: string;
   last_name: string;
   gender: string | null;
+  nemis_upi: string | null;
   position: number | null;
   average: number | null;
   assessments: {
@@ -45,6 +46,7 @@ interface ReportData {
   stream: { grade_level: string; stream_name: string };
   learners: LearnerReport[];
   streamSize: number;
+  classAverage: number | null;
 }
 
 const fieldClass =
@@ -205,7 +207,7 @@ export default function ReportCardsPage() {
                 onClick={() => window.print()}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
-                <Printer size={16} /> Print
+                <Printer size={16} /> {learnerId ? 'Print Report Card' : 'Print All Stream Report Cards'}
               </button>
             )}
             {report && <span className="text-sm text-slate-500">{report.learners.length} report card(s) ready</span>}
@@ -241,11 +243,18 @@ export default function ReportCardsPage() {
               <div className="mt-5 grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:grid-cols-4">
                 <p><span className="font-semibold">Learner:</span> {learner.first_name} {learner.last_name}</p>
                 <p><span className="font-semibold">Admission:</span> {learner.admission_number}</p>
+                <p><span className="font-semibold">UPI / NEMIS:</span> {learner.nemis_upi ?? '—'}</p>
                 <p><span className="font-semibold">Grade:</span> {report.stream.grade_level}</p>
                 <p><span className="font-semibold">Stream:</span> {report.stream.stream_name}</p>
                 <p><span className="font-semibold">Gender:</span> {learner.gender ?? '—'}</p>
                 <p><span className="font-semibold">Position:</span> {learner.position ? `${learner.position} of ${report.streamSize}` : '—'}</p>
                 <p><span className="font-semibold">Average:</span> {learner.average === null ? '—' : `${learner.average}%`}</p>
+                <p>
+                  <span className="font-semibold">Class average comparison:</span>{' '}
+                  {learner.average === null || report.classAverage === null
+                    ? '—'
+                    : `${learner.average - report.classAverage >= 0 ? '+' : ''}${(learner.average - report.classAverage).toFixed(2)} points`}
+                </p>
               </div>
 
               <div className="mt-6 overflow-hidden border border-slate-300">

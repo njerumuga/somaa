@@ -17,6 +17,8 @@ export default async function DashboardPage() {
           { title: 'Students & Streams', detail: 'View your school’s learner roster and classes.', icon: Users, href: '/dashboard/students' },
           { title: 'Attendance', detail: 'Record and review daily attendance.', icon: CalendarCheck, href: '/dashboard/attendance' },
           { title: 'Exams & CBC', detail: 'Enter and review learner assessments.', icon: BookOpenCheck, href: '/dashboard/exams' },
+          { title: 'Lesson Plans & Schemes', detail: 'Prepare CBC lessons and termly teaching records.', icon: ClipboardList, href: '/dashboard/lesson-plans' },
+          { title: 'Assessments & AI Studio', detail: 'Generate, edit, publish, and release revision papers.', icon: ClipboardList, href: '/dashboard/assessments' },
         ]
       : role === 'bursar'
         ? [

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, FileDown, LoaderCircle, Plus, Search, Upload, Users } from 'lucide-react';
+import { Download, FileDown, LoaderCircle, Plus, Printer, Search, Upload, Users } from 'lucide-react';
 import type { LearnerRecord, SchoolStream, StaffRole } from '@somaa/shared';
 
 interface LearnerRow extends LearnerRecord {
@@ -30,6 +30,12 @@ const blankLearner = {
 const fieldClass =
   'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
+function csvCell(value: string | null | undefined): string {
+  const text = value ?? '';
+  const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replaceAll('"', '""')}"`;
+}
+
 export default function StudentsPage() {
   const [data, setData] = useState<WorkspaceData>({ streams: [], learners: [], role: 'teacher' });
   const [loading, setLoading] = useState(true);
@@ -44,6 +50,7 @@ export default function StudentsPage() {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [search, setSearch] = useState('');
   const [streamFilter, setStreamFilter] = useState('');
+  const [downloadingRosterId, setDownloadingRosterId] = useState('');
   const canManage = data.role !== 'teacher';
 
   const loadData = useCallback(async () => {
@@ -139,6 +146,54 @@ export default function StudentsPage() {
       setError(saveError instanceof Error ? saveError.message : 'Could not add this learner.');
     } finally {
       setSavingLearner(false);
+    }
+  }
+
+  async function downloadClassList(stream: SchoolStream) {
+    setDownloadingRosterId(stream.id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/dashboard/students/roster?streamId=${encodeURIComponent(stream.id)}`);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not load this class roster.');
+      const headers = [
+        'Admission Number',
+        'Learner Full Name',
+        'Gender',
+        'UPI/NEMIS Number',
+        ...(result.includeGuardian ? ['Guardian Name', 'Guardian Phone'] : []),
+        'Score / 100',
+        'Remarks',
+      ];
+      const rows = result.learners.map((learner: {
+        admission_number: string;
+        full_name: string;
+        gender: string | null;
+        nemis_upi: string | null;
+        guardian_name: string | null;
+        guardian_phone: string | null;
+      }) => [
+        learner.admission_number,
+        learner.full_name,
+        learner.gender ?? '',
+        learner.nemis_upi ?? '',
+        ...(result.includeGuardian ? [learner.guardian_name ?? '', learner.guardian_phone ?? ''] : []),
+        '',
+        '',
+      ]);
+      const csv = `\uFEFF${[headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${stream.grade_level}-${stream.stream_name}-class-list.csv`.replace(/[^a-zA-Z0-9._-]/g, '-');
+      link.click();
+      URL.revokeObjectURL(url);
+      setNotice(`Class list downloaded for ${stream.grade_level} · ${stream.stream_name}.`);
+    } catch (downloadError: unknown) {
+      setError(downloadError instanceof Error ? downloadError.message : 'Could not download this class list.');
+    } finally {
+      setDownloadingRosterId('');
     }
   }
 
@@ -273,12 +328,33 @@ export default function StudentsPage() {
             ) : (
               <ul className="divide-y divide-slate-100">
                 {data.streams.map((stream) => (
-                  <li key={stream.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                <li key={stream.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="flex items-center gap-2">
                     <span className="font-medium text-slate-700">{stream.grade_level}</span>
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
                       {stream.stream_name}
                     </span>
-                  </li>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={downloadingRosterId === stream.id}
+                      onClick={() => void downloadClassList(stream)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      {downloadingRosterId === stream.id ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}
+                      Download CSV
+                    </button>
+                    <a
+                      href={`/dashboard/students/roster?streamId=${encodeURIComponent(stream.id)}&print=1`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#065F46] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                    >
+                      <Printer size={14} /> Print / Save PDF
+                    </a>
+                  </div>
+                </li>
                 ))}
               </ul>
             )}

@@ -56,17 +56,32 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'The selected term or stream is unavailable.' }, { status: 404 });
   }
 
-  const { data: learners, error: learnerError } = await supabase
-    .from('learners')
-    .select('id, admission_number, first_name, last_name, gender')
-    .eq('school_id', staff.schoolId)
-    .eq('stream_id', streamId)
-    .eq('status', 'active')
-    .order('admission_number')
-    .range(0, 1999);
-  if (learnerError) {
-    console.error('Report card learner load failed:', learnerError.message);
-    return NextResponse.json({ error: 'Could not load learners for this report.' }, { status: 500 });
+  const learners: Array<{
+    id: string;
+    admission_number: string;
+    first_name: string;
+    last_name: string;
+    gender: string | null;
+    nemis_upi: string | null;
+  }> = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await supabase
+      .from('learners')
+      .select('id, admission_number, first_name, last_name, gender, nemis_upi')
+      .eq('school_id', staff.schoolId)
+      .eq('stream_id', streamId)
+      .eq('status', 'active')
+      .order('admission_number')
+      .range(offset, offset + 999);
+    if (error) {
+      console.error('Report card learner load failed:', error.message);
+      return NextResponse.json({ error: 'Could not load learners for this report.' }, { status: 500 });
+    }
+    if (learners.length + data.length > 5000) {
+      return NextResponse.json({ error: 'This stream has too many learners to print at once.' }, { status: 413 });
+    }
+    learners.push(...data);
+    if (data.length < 1000) break;
   }
   if (learners.length === 0) {
     return NextResponse.json({ error: 'No active learners were found in this stream.' }, { status: 404 });
@@ -76,17 +91,32 @@ export async function GET(request: Request) {
   }
 
   const learnerIds = learners.map((learner) => learner.id);
-  const { data: assessments, error: assessmentsError } = await supabase
-    .from('assessments')
-    .select('learner_id, subject_code, subject_name, raw_score, cbc_level, teacher_remarks')
-    .eq('school_id', staff.schoolId)
-    .eq('term_id', termId)
-    .eq('exam_type', 'end_term')
-    .in('learner_id', learnerIds);
-
-  if (assessmentsError) {
-    console.error('Report card marks load failed:', assessmentsError.message);
-    return NextResponse.json({ error: 'Could not load assessment marks.' }, { status: 500 });
+  const assessments: Array<{
+    learner_id: string;
+    subject_code: string;
+    subject_name: string;
+    raw_score: number | null;
+    cbc_level: string | null;
+    teacher_remarks: string | null;
+  }> = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await supabase
+      .from('assessments')
+      .select('learner_id, subject_code, subject_name, raw_score, cbc_level, teacher_remarks')
+      .eq('school_id', staff.schoolId)
+      .eq('term_id', termId)
+      .eq('exam_type', 'end_term')
+      .in('learner_id', learnerIds)
+      .range(offset, offset + 999);
+    if (error) {
+      console.error('Report card marks load failed:', error.message);
+      return NextResponse.json({ error: 'Could not load assessment marks.' }, { status: 500 });
+    }
+    if (assessments.length + data.length > 50000) {
+      return NextResponse.json({ error: 'This stream has too many marks to print at once.' }, { status: 413 });
+    }
+    assessments.push(...data);
+    if (data.length < 1000) break;
   }
 
   const scoreTotals = new Map<string, { total: number; count: number }>();
@@ -104,6 +134,10 @@ export async function GET(request: Request) {
       Math.round((total.total / total.count) * 100) / 100,
     ]),
   );
+  const learnerAverages = [...averages.values()];
+  const classAverage = learnerAverages.length > 0
+    ? Math.round((learnerAverages.reduce((sum, average) => sum + average, 0) / learnerAverages.length) * 100) / 100
+    : null;
   const rankedLearners = learners
     .map((learner) => ({ id: learner.id, average: averages.get(learner.id) ?? null }))
     .filter((learner) => learner.average !== null)
@@ -139,5 +173,6 @@ export async function GET(request: Request) {
       assessments: marksByLearner.get(learner.id) ?? [],
     })),
     streamSize: learners.length,
+    classAverage,
   });
 }

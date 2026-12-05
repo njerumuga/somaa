@@ -23,8 +23,15 @@ const staffRoles: StaffRole[] = [
 
 export default function LoginPage() {
   const router = useRouter();
-  const [loginTab, setLoginTab] = useState<'parent' | 'staff'>('parent');
+  const [loginTab, setLoginTab] = useState<'parent' | 'student' | 'staff'>('parent');
   const [parentActivation, setParentActivation] = useState(false);
+  const [studentActivation, setStudentActivation] = useState(false);
+  const [studentVerification, setStudentVerification] = useState<'guardian_phone' | 'date_of_birth'>('guardian_phone');
+  const [schoolSlug, setSchoolSlug] = useState('');
+  const [studentPassword, setStudentPassword] = useState('');
+  const [studentPasswordConfirm, setStudentPasswordConfirm] = useState('');
+  const [studentGuardianPhone, setStudentGuardianPhone] = useState('');
+  const [studentDateOfBirth, setStudentDateOfBirth] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
@@ -144,6 +151,93 @@ export default function LoginPage() {
     router.refresh();
   }
 
+  async function studentEmailAlias(slug: string, admission: string): Promise<string | null> {
+    const response = await fetch('/api/auth/student-alias', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ school_slug: slug, admission_number: admission }),
+    });
+    const result = await response.json();
+    if (!response.ok || typeof result.email !== 'string') {
+      setError(result.error || 'School slug, admission number, or PIN is incorrect.');
+      return null;
+    }
+    return result.email;
+  }
+
+  async function finishStudentSignIn(emailAlias: string, passwordValue: string) {
+    const supabase = createBrowserSupabaseClient();
+    const { data, error: loginError } = await supabase.auth.signInWithPassword({
+      email: emailAlias,
+      password: passwordValue,
+    });
+    if (loginError || !data.user) {
+      setError('School slug, admission number, or PIN is incorrect.');
+      return;
+    }
+    const { data: linkedRoles, error: linkingError } = await supabase.rpc('link_portal_user');
+    if (linkingError || !Array.isArray(linkedRoles) || !linkedRoles.includes('student')) {
+      await supabase.auth.signOut();
+      setError('Could not verify student portal access. Contact the school office if this continues.');
+      return;
+    }
+    router.replace('/portal/student');
+    router.refresh();
+  }
+
+  async function submitStudentLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    try {
+      const emailAlias = await studentEmailAlias(schoolSlug, admissionNumber);
+      if (emailAlias) await finishStudentSignIn(emailAlias, studentPassword);
+    } catch {
+      setError('Could not reach Somaa. Check your connection and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function activateStudent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    if (studentPassword.length < 6) {
+      setError('Choose a PIN or password with at least 6 characters.');
+      setSubmitting(false);
+      return;
+    }
+    if (studentPassword !== studentPasswordConfirm) {
+      setError('The PINs or passwords do not match.');
+      setSubmitting(false);
+      return;
+    }
+    try {
+      const response = await fetch('/api/auth/student-activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          school_slug: schoolSlug,
+          admission_number: admissionNumber,
+          guardian_phone: studentVerification === 'guardian_phone' ? studentGuardianPhone : '',
+          date_of_birth: studentVerification === 'date_of_birth' ? studentDateOfBirth : '',
+          password: studentPassword,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.email !== 'string') {
+        setError(result.error || 'Could not activate student access.');
+        return;
+      }
+      await finishStudentSignIn(result.email, studentPassword);
+    } catch {
+      setError('Could not reach Somaa. Check your connection and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function submitParentLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
@@ -261,7 +355,7 @@ export default function LoginPage() {
         <Link href="/" className="text-xl font-extrabold tracking-tight text-[#0F172A]">
           Somaa<span className="text-[#065F46]">.co.ke</span>
         </Link>
-        <div className="mt-7 grid grid-cols-2 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Choose login type">
+        <div className="mt-7 grid grid-cols-3 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Choose login type">
           <button
             type="button"
             role="tab"
@@ -272,9 +366,23 @@ export default function LoginPage() {
               setResetSent(false);
               setError('');
             }}
-            className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${loginTab === 'parent' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`min-w-0 rounded-lg px-1 py-2 text-[11px] font-semibold sm:px-2 sm:py-2.5 sm:text-sm ${loginTab === 'parent' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            Parent Login (Phone)
+            <span className="block">Parent</span><span className="block text-[10px] font-normal sm:text-xs">Phone</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={loginTab === 'student'}
+            onClick={() => {
+              setLoginTab('student');
+              setResetMode(false);
+              setResetSent(false);
+              setError('');
+            }}
+            className={`min-w-0 rounded-lg px-1 py-2 text-[11px] font-semibold sm:px-2 sm:py-2.5 sm:text-sm ${loginTab === 'student' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            <span className="block">Student</span><span className="block text-[10px] font-normal sm:text-xs">Adm. No.</span>
           </button>
           <button
             type="button"
@@ -286,9 +394,9 @@ export default function LoginPage() {
               setResetSent(false);
               setError('');
             }}
-            className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${loginTab === 'staff' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`min-w-0 rounded-lg px-1 py-2 text-[11px] font-semibold sm:px-2 sm:py-2.5 sm:text-sm ${loginTab === 'staff' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            Staff (Email)
+            <span className="block">Staff</span><span className="block text-[10px] font-normal sm:text-xs">Email</span>
           </button>
         </div>
 
@@ -394,6 +502,153 @@ export default function LoginPage() {
               }}
             >
               {parentActivation ? 'Back to Parent Login' : 'First time? Activate with Child’s Admission No.'}
+            </button>
+          </section>
+        ) : loginTab === 'student' ? (
+          <section role="tabpanel">
+            <h1 className="mt-6 text-2xl font-bold text-[#0F172A]">{studentActivation ? 'Activate Student Portal' : 'Student Portal Login'}</h1>
+            <p className="mt-2 text-sm text-slate-600">
+              {studentActivation
+                ? 'Verify your school and admission details, then create a private PIN or password.'
+                : 'Sign in using the school slug and admission number on your school records.'}
+            </p>
+            <form className="mt-5 space-y-4" onSubmit={studentActivation ? activateStudent : submitStudentLogin}>
+              <label className="block text-sm font-medium text-slate-700">
+                School Slug / Code
+                <input
+                  className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  autoComplete="organization"
+                  placeholder="e.g. green-valley"
+                  maxLength={63}
+                  required
+                  value={schoolSlug}
+                  onChange={(event) => setSchoolSlug(event.target.value.toLowerCase().trim())}
+                />
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Admission Number
+                <input
+                  className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  autoComplete="username"
+                  placeholder="e.g. 001/26"
+                  maxLength={32}
+                  required
+                  value={admissionNumber}
+                  onChange={(event) => setAdmissionNumber(event.target.value)}
+                />
+              </label>
+              {studentActivation && (
+                <>
+                  <fieldset>
+                    <legend className="text-sm font-medium text-slate-700">Verify your learner record with</legend>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-xs sm:text-sm">
+                        <input type="radio" name="student-verification" value="guardian_phone" checked={studentVerification === 'guardian_phone'} onChange={() => setStudentVerification('guardian_phone')} />
+                        Guardian phone
+                      </label>
+                      <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-xs sm:text-sm">
+                        <input type="radio" name="student-verification" value="date_of_birth" checked={studentVerification === 'date_of_birth'} onChange={() => setStudentVerification('date_of_birth')} />
+                        Date of birth
+                      </label>
+                    </div>
+                  </fieldset>
+                  {studentVerification === 'guardian_phone' ? (
+                    <label className="block text-sm font-medium text-slate-700">
+                      Registered Guardian Phone Number
+                      <input
+                        className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        placeholder="07XX XXX XXX"
+                        required
+                        value={studentGuardianPhone}
+                        onChange={(event) => setStudentGuardianPhone(event.target.value)}
+                      />
+                    </label>
+                  ) : (
+                    <label className="block text-sm font-medium text-slate-700">
+                      Learner Date of Birth
+                      <input
+                        className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                        type="date"
+                        required
+                        value={studentDateOfBirth}
+                        onChange={(event) => setStudentDateOfBirth(event.target.value)}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+              <label className="block text-sm font-medium text-slate-700">
+                {studentActivation ? 'Create PIN / Password' : 'PIN / Password'}
+                <span className="relative mt-1.5 block">
+                  <input
+                    id="student-password"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={visiblePasswordFields.student ? 'text' : 'password'}
+                    autoComplete={studentActivation ? 'new-password' : 'current-password'}
+                    minLength={studentActivation ? 6 : undefined}
+                    required
+                    value={studentPassword}
+                    onChange={(event) => setStudentPassword(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={visiblePasswordFields.student ? 'Hide student PIN or password' : 'Show student PIN or password'}
+                    aria-pressed={Boolean(visiblePasswordFields.student)}
+                    aria-controls="student-password"
+                    onClick={() => togglePasswordVisibility('student')}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {visiblePasswordFields.student ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
+              </label>
+              {studentActivation && (
+                <label className="block text-sm font-medium text-slate-700">
+                  Confirm PIN / Password
+                  <span className="relative mt-1.5 block">
+                    <input
+                      id="student-password-confirm"
+                      className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                      type={visiblePasswordFields.studentConfirm ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      minLength={6}
+                      required
+                      value={studentPasswordConfirm}
+                      onChange={(event) => setStudentPasswordConfirm(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      aria-label={visiblePasswordFields.studentConfirm ? 'Hide confirmation PIN or password' : 'Show confirmation PIN or password'}
+                      aria-pressed={Boolean(visiblePasswordFields.studentConfirm)}
+                      aria-controls="student-password-confirm"
+                      onClick={() => togglePasswordVisibility('studentConfirm')}
+                      className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                    >
+                      {visiblePasswordFields.studentConfirm ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                    </button>
+                  </span>
+                </label>
+              )}
+              <button
+                className="w-full rounded-lg bg-[#065F46] px-5 py-3 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                type="submit"
+                disabled={submitting}
+              >
+                {submitting ? 'Please wait…' : studentActivation ? 'Activate and continue' : 'Sign in'}
+              </button>
+            </form>
+            <button
+              type="button"
+              className="mt-5 w-full text-center text-sm font-semibold text-[#065F46] hover:underline"
+              onClick={() => {
+                setStudentActivation((current) => !current);
+                setError('');
+              }}
+            >
+              {studentActivation ? 'Back to Student Login' : 'First time? Activate Student Portal'}
             </button>
           </section>
         ) : (

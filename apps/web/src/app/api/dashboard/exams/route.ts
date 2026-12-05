@@ -29,6 +29,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const termId = url.searchParams.get('termId');
   const streamId = url.searchParams.get('streamId');
+  const examType = (url.searchParams.get('examType') ?? 'end_term').trim();
+  if (!examType || examType.length > 80) {
+    return NextResponse.json({ error: 'Choose a valid exam or assessment.' }, { status: 400 });
+  }
   const supabase = createSupabaseAdminClient();
   const [termsResult, streamsResult] = await Promise.all([
     supabase
@@ -60,6 +64,7 @@ export async function GET(request: Request) {
       streams: streamsResult.data,
       learners: [],
       assessments: [],
+      examTypes: ['end_term'],
     });
   }
 
@@ -71,7 +76,7 @@ export async function GET(request: Request) {
 
   const { data: learners, error: learnerError } = await supabase
     .from('learners')
-    .select('id, admission_number, first_name, last_name')
+    .select('id, admission_number, first_name, last_name, nemis_upi')
     .eq('school_id', staff.schoolId)
     .eq('stream_id', streamId)
     .eq('status', 'active')
@@ -84,10 +89,11 @@ export async function GET(request: Request) {
   }
 
   const learnerIds = learners.map((learner) => learner.id);
-  let assessments: Array<{
+  const allAssessments: Array<{
     learner_id: string;
     subject_code: string;
     subject_name: string;
+    exam_type: string;
     raw_score: number | null;
     cbc_level: string | null;
     teacher_remarks: string | null;
@@ -95,27 +101,35 @@ export async function GET(request: Request) {
   }> = [];
 
   if (learnerIds.length > 0) {
-    const { data, error } = await supabase
-      .from('assessments')
-      .select('learner_id, subject_code, subject_name, raw_score, cbc_level, teacher_remarks, client_updated_at')
-      .eq('school_id', staff.schoolId)
-      .eq('term_id', termId)
-      .eq('exam_type', 'end_term')
-      .in('learner_id', learnerIds);
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase
+        .from('assessments')
+        .select('learner_id, subject_code, subject_name, exam_type, raw_score, cbc_level, teacher_remarks, client_updated_at')
+        .eq('school_id', staff.schoolId)
+        .eq('term_id', termId)
+        .in('learner_id', learnerIds)
+        .range(offset, offset + 999);
 
-    if (error) {
-      console.error('Assessment marks load failed:', error.message);
-      return NextResponse.json({ error: 'Could not load assessment marks.' }, { status: 500 });
+      if (error) {
+        console.error('Assessment marks load failed:', error.message);
+        return NextResponse.json({ error: 'Could not load assessment marks.' }, { status: 500 });
+      }
+      if (allAssessments.length + data.length > 50000) {
+        return NextResponse.json({ error: 'This class has too many marks to load at once.' }, { status: 413 });
+      }
+      allAssessments.push(...data);
+      if (data.length < 1000) break;
     }
-    assessments = data;
   }
 
+  const examTypes = [...new Set(['end_term', ...allAssessments.map((assessment) => assessment.exam_type)])];
   return NextResponse.json({
     schoolId: staff.schoolId,
     terms: termsResult.data,
     streams: streamsResult.data,
     learners,
-    assessments,
+    assessments: allAssessments.filter((assessment) => assessment.exam_type === examType),
+    examTypes,
   });
 }
 

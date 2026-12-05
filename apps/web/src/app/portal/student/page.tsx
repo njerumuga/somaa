@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpenCheck, CalendarCheck, LoaderCircle, Megaphone } from 'lucide-react';
+import { AssessmentHub } from '../../../components/portal/assessment-hub';
 
 interface StudentPortalData {
   students: Array<{ id: string; name: string; admissionNumber: string }>;
@@ -71,6 +72,7 @@ export default function StudentPortalPage() {
               <h2 className="text-xl font-bold text-[#0F172A]">{data.selectedStudent.name}</h2>
               <p className="mt-1 text-sm text-slate-600">{data.selectedStudent.schoolName} · {data.selectedStudent.grade}</p>
             </section>
+            <AssessmentHub role="student" learnerId={data.selectedStudent.id} />
             <div className="mt-5 grid gap-5 lg:grid-cols-2">
               <section className="rounded-xl border border-slate-200 bg-white p-5">
                 <div className="flex items-center gap-2"><BookOpenCheck className="text-[#065F46]" size={20} /><h2 className="font-bold text-[#0F172A]">CBC results</h2></div>

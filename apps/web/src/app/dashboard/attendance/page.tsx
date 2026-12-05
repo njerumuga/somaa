@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDays, CloudOff, LoaderCircle, Wifi } from 'lucide-react';
+import { CalendarDays, CloudOff, Download, LoaderCircle, Printer, Wifi } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   cacheClassroomRoster,
@@ -21,6 +21,16 @@ interface Learner {
   admission_number: string;
   first_name: string;
   last_name: string;
+}
+
+interface MonthlyLearner extends Learner {}
+
+interface MonthlyAttendance {
+  school: { name: string };
+  stream: Stream;
+  month: string;
+  learners: MonthlyLearner[];
+  attendance: Array<{ learner_id: string; date: string; status: AttendanceStatus }>;
 }
 
 const fieldClass =
@@ -50,8 +60,32 @@ export default function AttendancePage() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const [monthlyData, setMonthlyData] = useState<MonthlyAttendance | null>(null);
+  const [monthlyLoading, setMonthlyLoading] = useState(false);
+  const [monthlyError, setMonthlyError] = useState('');
 
   const selectedStream = useMemo(() => streams.find((stream) => stream.id === streamId), [streams, streamId]);
+  const monthlyRows = useMemo(() => {
+    if (!monthlyData) return [];
+    const counts = new Map<string, { present: number; absent: number; late: number }>();
+    for (const learner of monthlyData.learners) counts.set(learner.id, { present: 0, absent: 0, late: 0 });
+    for (const record of monthlyData.attendance) {
+      const count = counts.get(record.learner_id);
+      if (count) count[record.status] += 1;
+    }
+    return monthlyData.learners.map((learner) => {
+      const count = counts.get(learner.id) ?? { present: 0, absent: 0, late: 0 };
+      const daysRecorded = count.present + count.absent + count.late;
+      return {
+        ...learner,
+        ...count,
+        daysRecorded,
+        attendancePercent: daysRecorded ? Math.round(((count.present + count.late) / daysRecorded) * 1000) / 10 : 0,
+        flagged: count.absent >= 3,
+      };
+    });
+  }, [monthlyData]);
 
   const refreshPendingCount = useCallback(async (activeSchoolId: string) => {
     const pending = await somaaOfflineDb.offline_attendance
@@ -245,6 +279,35 @@ export default function AttendancePage() {
     return () => window.removeEventListener('online', syncOnReconnect);
   }, [syncPending]);
 
+  useEffect(() => {
+    if (!streamId || !month) {
+      setMonthlyData(null);
+      return;
+    }
+    let active = true;
+    setMonthlyLoading(true);
+    setMonthlyError('');
+    const params = new URLSearchParams({ month, streamId });
+    fetch(`/api/dashboard/attendance/monthly?${params.toString()}`, { cache: 'no-store' })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not load the monthly register.');
+        if (active) setMonthlyData(result);
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setMonthlyData(null);
+          setMonthlyError(loadError instanceof Error ? loadError.message : 'Could not load the monthly register.');
+        }
+      })
+      .finally(() => {
+        if (active) setMonthlyLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [month, streamId]);
+
   async function markAttendance(learnerId: string, value: AttendanceStatus | '') {
     setStatuses((current) => ({ ...current, [learnerId]: value }));
     setNotice('');
@@ -257,9 +320,38 @@ export default function AttendancePage() {
     }
   }
 
+  function downloadMonthlyCsv() {
+    if (!monthlyData) return;
+    const csvCell = (value: string | number) => {
+      const text = String(value);
+      const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const rows = [
+      ['Admission Number', 'Learner Name', 'Days Present', 'Days Absent', 'Late Count', 'Days Recorded', 'Attendance Percentage', 'Flag'],
+      ...monthlyRows.map((row) => [
+        row.admission_number,
+        `${row.first_name} ${row.last_name}`,
+        row.present,
+        row.absent,
+        row.late,
+        row.daysRecorded,
+        `${row.attendancePercent}%`,
+        row.flagged ? '3+ absences' : '',
+      ]),
+    ];
+    const content = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${monthlyData.stream.grade_level}-${monthlyData.stream.stream_name}-${month}-attendance-register.csv`.replace(/[^a-zA-Z0-9._-]/g, '-');
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="attendance-daily flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-semibold text-[#D97706]">CLASSROOM</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">Daily attendance</h1>
@@ -278,10 +370,10 @@ export default function AttendancePage() {
         </div>
       </div>
 
-      {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="attendance-daily mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="attendance-daily mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="mt-7 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="attendance-daily mt-7 rounded-xl border border-slate-200 bg-white p-5">
         <div className="grid gap-4 md:grid-cols-2">
           <label className="text-sm font-medium text-slate-700">
             Attendance date
@@ -305,7 +397,7 @@ export default function AttendancePage() {
         </div>
       </section>
 
-      <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="attendance-daily mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="flex items-center gap-3 border-b border-slate-200 p-5">
           <CalendarDays className="text-[#065F46]" size={20} />
           <div>
@@ -354,6 +446,81 @@ export default function AttendancePage() {
           </div>
         )}
       </section>
+
+      <section className="monthly-register mt-7 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="register-controls flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 p-5">
+          <div>
+            <p className="text-sm font-semibold text-[#D97706]">ATTENDANCE REPORT</p>
+            <h2 className="mt-1 text-xl font-bold text-[#0F172A]">Monthly Register &amp; Export</h2>
+            <p className="mt-1 text-xs text-slate-500">Attendance percentage treats late arrivals as attended days.</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm font-medium text-slate-700">Month
+              <input type="month" max={localDate().slice(0, 7)} className={fieldClass} value={month} onChange={(event) => setMonth(event.target.value)} />
+            </label>
+            <button type="button" disabled={!monthlyData || monthlyLoading} onClick={downloadMonthlyCsv} className="inline-flex items-center gap-1.5 rounded-lg border border-[#065F46] px-3 py-2.5 text-sm font-semibold text-[#065F46] disabled:opacity-50">
+              <Download size={15} /> Export CSV
+            </button>
+            <button type="button" disabled={!monthlyData || monthlyLoading} onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg bg-[#065F46] px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+              <Printer size={15} /> Print / Save PDF
+            </button>
+          </div>
+        </div>
+        {monthlyError && <p role="alert" className="register-controls m-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{monthlyError}</p>}
+        {monthlyLoading ? (
+          <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500"><LoaderCircle size={18} className="animate-spin" /> Loading monthly register…</div>
+        ) : !streamId ? (
+          <p className="p-10 text-center text-sm text-slate-500">Choose a stream to view its monthly register.</p>
+        ) : monthlyData ? (
+          <div className="p-5">
+            <header className="mb-4 text-center">
+              <h3 className="text-lg font-bold uppercase text-[#0F172A]">{monthlyData.school.name}</h3>
+              <p className="mt-1 text-sm font-semibold">{monthlyData.stream.grade_level} · {monthlyData.stream.stream_name} · Attendance Register · {month}</p>
+            </header>
+            <div className="overflow-x-auto">
+              <table className="attendance-register-table min-w-full border-collapse text-left text-xs sm:text-sm">
+                <thead className="bg-slate-100 text-slate-700"><tr>
+                  {['Admission No.', 'Learner Name', 'Days Present', 'Days Absent', 'Late', 'Days Recorded', 'Attendance %', 'Flag'].map((heading) => <th key={heading} className="whitespace-nowrap border border-slate-300 px-2 py-2">{heading}</th>)}
+                </tr></thead>
+                <tbody>
+                  {monthlyRows.map((row) => <tr key={row.id} className={row.flagged ? 'bg-red-50' : 'odd:bg-white even:bg-slate-50'}>
+                    <td className="whitespace-nowrap border border-slate-300 px-2 py-2">{row.admission_number}</td>
+                    <td className="whitespace-nowrap border border-slate-300 px-2 py-2 font-medium">{row.first_name} {row.last_name}</td>
+                    <td className="border border-slate-300 px-2 py-2 text-center">{row.present}</td>
+                    <td className="border border-slate-300 px-2 py-2 text-center">{row.absent}</td>
+                    <td className="border border-slate-300 px-2 py-2 text-center">{row.late}</td>
+                    <td className="border border-slate-300 px-2 py-2 text-center">{row.daysRecorded}</td>
+                    <td className="border border-slate-300 px-2 py-2 text-center">{row.daysRecorded ? `${row.attendancePercent}%` : '—'}</td>
+                    <td className="whitespace-nowrap border border-slate-300 px-2 py-2 font-semibold text-red-700">{row.flagged ? '3+ absences' : '—'}</td>
+                  </tr>)}
+                  {!monthlyRows.length && <tr><td colSpan={8} className="border border-slate-300 p-8 text-center text-slate-500">No active learners in this stream.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">Flagged learners have at least three recorded absences during the selected month. Unmarked days are excluded from the percentage.</p>
+            <div className="mt-12 grid grid-cols-2 gap-10 text-center text-sm">
+              <div><div className="h-8 border-b border-slate-500" /><p className="mt-2 font-semibold">Class Teacher&apos;s Signature / Date</p></div>
+              <div><div className="h-8 border-b border-slate-500" /><p className="mt-2 font-semibold">Principal&apos;s Signature / Date</p></div>
+            </div>
+          </div>
+        ) : (
+          <p className="p-10 text-center text-sm text-slate-500">Monthly register is unavailable.</p>
+        )}
+      </section>
+      <style jsx global>{`
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+          body { background: white !important; }
+          body * { visibility: hidden !important; }
+          .monthly-register, .monthly-register * { visibility: visible !important; }
+          .monthly-register { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; max-width: none !important; margin: 0 !important; border: 0 !important; }
+          .register-controls, aside, nav { display: none !important; }
+          main { padding: 0 !important; }
+          .attendance-register-table { font-size: 8pt !important; }
+          .attendance-register-table th, .attendance-register-table td { padding: 3px !important; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        }
+      `}</style>
     </div>
   );
 }

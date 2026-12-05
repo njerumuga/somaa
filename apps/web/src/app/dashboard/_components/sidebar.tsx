@@ -10,6 +10,8 @@ import {
   ChartNoAxesCombined,
   ClipboardList,
   CreditCard,
+  ClipboardCheck,
+  FileText,
   Globe,
   LogOut,
   Settings,
@@ -30,6 +32,8 @@ const navigation = [
   { href: '/dashboard/students', label: 'Students & Streams', icon: Users, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
   { href: '/dashboard/admissions', label: 'Admissions', icon: ClipboardList, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
   { href: '/dashboard/exams', label: 'Exams & CBC', icon: BookOpenCheck, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
+  { href: '/dashboard/lesson-plans', label: 'Lesson Plans & Schemes', icon: FileText, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
+  { href: '/dashboard/assessments', label: 'Assessments & AI Studio', icon: ClipboardCheck, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
   { href: '/dashboard/attendance', label: 'Attendance', icon: CalendarDays, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
   { href: '/dashboard/welfare', label: 'Sickbay & Library', icon: Stethoscope, roles: ['admin', 'principal', 'nurse', 'librarian'] as StaffRole[] },
   { href: '/dashboard/fees', label: 'Fee Ledger', icon: Wallet, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
@@ -79,7 +83,7 @@ export function DashboardSidebar({ schoolName, role }: { schoolName: string; rol
       <nav aria-label="Dashboard" className="flex gap-1 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:overflow-visible">
         {navigation.filter(({ roles }) => roles.length === 0 || roles.includes(role)).filter(({ href }) => {
           if (role === 'teacher') {
-            return ['/dashboard', '/dashboard/students', '/dashboard/attendance', '/dashboard/exams'].includes(href);
+            return ['/dashboard', '/dashboard/students', '/dashboard/attendance', '/dashboard/exams', '/dashboard/lesson-plans', '/dashboard/assessments'].includes(href);
           }
           if (role === 'bursar') {
             return ['/dashboard', '/dashboard/admissions', '/dashboard/fees', '/dashboard/fees/suspense', '/dashboard/payroll'].includes(href);

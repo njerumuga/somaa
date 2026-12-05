@@ -318,6 +318,80 @@ learner, including published rows from `school_notices`. Admins and principals
 can publish notices and manage staff invitations/roles. Dashboard routes and
 service-role APIs enforce the same role boundaries as database RLS.
 
+Students without personal email addresses or phones can activate `/portal/student`
+from `/login` using their school slug, admission number, and registered guardian
+phone or date of birth. Accounts use a deterministic school-scoped
+`student.<school-id>.<normalized-admission>@student.somaa.local` Auth alias;
+the activation API verifies the active learner, rate-limits attempts with an
+in-memory fallback, and links `learners.student_user_id` before signing the
+student in.
+
+## 3.12 CBC Lesson Planning and Teaching Records
+Apply `supabase/migrations/0011_teacher_lesson_plans.sql` after migration
+`0010`. It adds tenant-scoped `lesson_plans`, `schemes_of_work`, and
+`records_of_work` tables. Teachers can manage only their own records; admins
+and principals can review school-wide records. Record-of-work sign-off is
+performed by `sign_off_record_of_work`, which verifies an active admin or
+principal membership and records the authenticated signer and timestamp.
+
+`/dashboard/lesson-plans` provides CBC lesson planning fields aligned to KICD
+lesson preparation and TPAD reflection, 13-week schemes of work, and weekly
+records of work covered. Teachers can create and edit their records and export
+lesson plans as Word-compatible documents or CSV; all record types have
+print-ready views. Admins and principals have read-only review access and can
+verify/sign off submitted records. The workspace API derives tenant and owner
+IDs from the authenticated staff context rather than accepting them from the
+browser.
+
+## 3.13 CBC Assessments, Revision Resources, and Monthly Attendance
+Apply `supabase/migrations/0012_ai_assessments_and_resources.sql` after
+migration `0011`. It adds school-scoped `teacher_assessments`, physically
+separate `teacher_assessment_marking_schemes`, and `ai_generation_logs`.
+Teachers manage only their own assessment content; school admins and principals
+can manage all school assessments. Parents and students can read only published
+papers matching their linked learner's grade and stream. Marking-scheme rows
+are available to a linked family only after the parent assessment is published
+and its release flag is enabled.
+
+`/dashboard/assessments` supports manual authoring and CBC/KICD-aligned drafts
+generated from pasted notes, topic prompts, or `.txt`, `.md`, `.pdf`, and
+`.docx` files. The server extracts and bounds source text, removes common
+contact/admission identifiers before sending it to the configured AI provider,
+and validates question marks and rubric coverage before returning a draft.
+Configure `GEMINI_API_KEY` or `OPENAI_API_KEY`; without either key generation
+returns a setup error. A database-serialized quota allows at most 100 successful
+generation reservations per school per UTC calendar month; failed provider or
+validation requests release their reservation. Family portals expose only
+published papers and released marking schemes, with print-to-PDF question
+papers and answer schemes.
+
+`/dashboard/attendance` retains its offline daily roll-call and adds a
+school-scoped monthly register endpoint at
+`GET /api/dashboard/attendance/monthly?month=YYYY-MM&streamId=<uuid>`. The
+register totals recorded present, absent, and late days, reports attended
+percentage with late arrivals counted as attended, flags three or more
+absences, and supports CSV and print/PDF exports. Unmarked days are excluded
+from the percentage.
+
+## 3.14 Student Admission Login and Fee Credit Rollover
+Apply `supabase/migrations/0013_student_login_and_bursar_reports.sql` after
+migration `0012`. It enforces one learner per student Auth account and adds
+`fee_credit_rollovers`, an auditable school/learner-scoped ledger tying prior
+term overpayment invoices to the next invoice that receives that credit. The
+service-role-only `generate_fee_invoices_with_rollover` function creates
+missing active-term invoices and applies only the amount needed to reduce each
+invoice's balance. It locks source and target invoices and records each
+application in the same transaction, so retrying invoice generation cannot
+apply the same credit twice; any unused credit remains available for a later
+term.
+
+`/dashboard/fees` adds grade, stream, and balance-status filters; KES arrears
+CSV export; and individual, selected, or filtered bulk print-ready statements.
+Statements display billed and applied amounts, outstanding balance or credit,
+the latest payment reference, and prior-term credits applied. Credit rollover
+is automatic when the bursar generates invoices for the school's active term.
+Only active admins, principals, and bursars can read the rollover ledger.
+
 ## 4. External API & Webhook Specifications (`apps/worker`)
 
 ### 4.1 Safaricom Daraja M-Pesa C2B Flow

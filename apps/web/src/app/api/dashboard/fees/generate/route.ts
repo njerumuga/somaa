@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   }
 
   const { data, error } = await createSupabaseAdminClient().rpc(
-    'generate_fee_invoices_for_term',
+    'generate_fee_invoices_with_rollover',
     { p_school_id: staff.schoolId, p_term_id: parsed.data.termId },
   );
 
@@ -36,5 +36,8 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ created: data });
+  return NextResponse.json({
+    created: Number(data?.created ?? 0),
+    creditApplied: Number(data?.credit_applied ?? 0),
+  });
 }

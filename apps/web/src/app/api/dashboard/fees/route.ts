@@ -63,6 +63,8 @@ export async function GET(request: Request) {
       structures: [],
       invoices: [],
       payments: [],
+      creditRollovers: [],
+      creditRolloversOut: [],
     });
   }
 
@@ -138,19 +140,39 @@ export async function GET(request: Request) {
     learner: learnerById.get(invoice.learner_id) ?? null,
   }));
   const invoiceIds = invoices.map((invoice) => invoice.id);
-  const paymentsResult =
+  const [paymentsResult, creditRolloversResult, creditRolloversOutResult] =
     invoiceIds.length > 0
-      ? await supabase
+      ? await Promise.all([
+          supabase
           .from('fee_payments')
           .select('id, invoice_id, trans_id, payment_channel, amount, payer_name, paid_at')
           .eq('school_id', staff.schoolId)
           .in('invoice_id', invoiceIds)
           .order('paid_at', { ascending: false })
-          .range(0, 9999)
-      : { data: [], error: null };
+          .range(0, 9999),
+          supabase
+            .from('fee_credit_rollovers')
+            .select('id, source_invoice_id, target_invoice_id, amount, created_at')
+            .eq('school_id', staff.schoolId)
+            .in('target_invoice_id', invoiceIds)
+            .order('created_at', { ascending: false })
+            .range(0, 9999),
+          supabase
+            .from('fee_credit_rollovers')
+            .select('id, source_invoice_id, target_invoice_id, amount, created_at')
+            .eq('school_id', staff.schoolId)
+            .in('source_invoice_id', invoiceIds)
+            .order('created_at', { ascending: false })
+            .range(0, 9999),
+        ])
+      : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
 
-  if (paymentsResult.error) {
-    console.error('Fee payments load failed:', paymentsResult.error.message);
+  if (paymentsResult.error || creditRolloversResult.error || creditRolloversOutResult.error) {
+    console.error('Fee payment or credit rollover load failed:', {
+      payments: paymentsResult.error?.message,
+      creditsIn: creditRolloversResult.error?.message,
+      creditsOut: creditRolloversOutResult.error?.message,
+    });
     return NextResponse.json({ error: 'Could not load payment receipts.' }, { status: 500 });
   }
 
@@ -162,6 +184,8 @@ export async function GET(request: Request) {
     structures: structuresResult.data,
     invoices,
     payments: paymentsResult.data,
+    creditRollovers: creditRolloversResult.data,
+    creditRolloversOut: creditRolloversOutResult.data,
   });
 }
 

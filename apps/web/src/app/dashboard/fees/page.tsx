@@ -1,6 +1,6 @@
 'use client';
 
-import { LoaderCircle, Plus, ReceiptText, RefreshCw, X } from 'lucide-react';
+import { Download, FileText, LoaderCircle, Plus, Printer, ReceiptText, RefreshCw, X } from 'lucide-react';
 import { Send } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -56,6 +56,14 @@ interface Payment {
   paid_at: string;
 }
 
+interface CreditRollover {
+  id: string;
+  source_invoice_id: string;
+  target_invoice_id: string;
+  amount: number | string;
+  created_at: string;
+}
+
 interface Workspace {
   school: { name: string };
   terms: Term[];
@@ -64,6 +72,8 @@ interface Workspace {
   structures: FeeStructure[];
   invoices: Invoice[];
   payments: Payment[];
+  creditRollovers: CreditRollover[];
+  creditRolloversOut: CreditRollover[];
 }
 
 interface ReceiptInvoice {
@@ -103,6 +113,11 @@ export default function FeesPage() {
   const [amount, setAmount] = useState('');
   const [search, setSearch] = useState('');
   const [streamFilter, setStreamFilter] = useState('');
+  const [reportGrade, setReportGrade] = useState('');
+  const [reportStream, setReportStream] = useState('');
+  const [reportBalanceStatus, setReportBalanceStatus] = useState<'all' | 'arrears' | 'cleared'>('all');
+  const [selectedStatementIds, setSelectedStatementIds] = useState<string[]>([]);
+  const [printStatementIds, setPrintStatementIds] = useState<string[]>([]);
   const [receiptInvoice, setReceiptInvoice] = useState<ReceiptInvoice | null>(null);
   const [stkInvoice, setStkInvoice] = useState<Invoice | null>(null);
   const [stkPhone, setStkPhone] = useState('');
@@ -127,6 +142,7 @@ export default function FeesPage() {
       if (!response.ok) throw new Error(result.error || 'Could not load the fee ledger.');
       if (request === requestId.current) {
         setWorkspace(result);
+        setSelectedStatementIds([]);
         if (!requestedTermId && result.term?.id) setTermId(result.term.id);
       }
     } catch (loadError: unknown) {
@@ -141,6 +157,12 @@ export default function FeesPage() {
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    const clearPrintView = () => setPrintStatementIds([]);
+    window.addEventListener('afterprint', clearPrintView);
+    return () => window.removeEventListener('afterprint', clearPrintView);
+  }, []);
 
   const activeTerm = workspace?.term?.is_current === true;
   const gradeOptions = useMemo(
@@ -163,17 +185,72 @@ export default function FeesPage() {
     });
   }, [search, streamFilter, workspace?.invoices]);
 
-  const totals = useMemo(() => {
-    return (workspace?.invoices ?? []).reduce(
-      (summary, invoice) => {
-        summary.billed += Number(invoice.billed_amount);
-        summary.paid += Number(invoice.paid_amount);
-        summary.balance += Number(invoice.balance);
-        return summary;
-      },
-      { billed: 0, paid: 0, balance: 0 },
-    );
-  }, [workspace?.invoices]);
+  const lastPaymentByInvoice = useMemo(() => {
+    const latest = new Map<string, Payment>();
+    for (const payment of workspace?.payments ?? []) {
+      if (payment.invoice_id && !latest.has(payment.invoice_id)) {
+        latest.set(payment.invoice_id, payment);
+      }
+    }
+    return latest;
+  }, [workspace?.payments]);
+
+  const statementRows = useMemo(() => (workspace?.invoices ?? []).filter((invoice) => {
+    const learner = invoice.learner;
+    if (reportGrade && learner?.stream?.grade_level !== reportGrade) return false;
+    if (reportStream && learner?.stream_id !== reportStream) return false;
+    const balance = Number(invoice.balance);
+    if (reportBalanceStatus === 'arrears' && balance <= 0) return false;
+    if (reportBalanceStatus === 'cleared' && balance > 0) return false;
+    return true;
+  }), [reportBalanceStatus, reportGrade, reportStream, workspace?.invoices]);
+
+  const arrearsRows = useMemo(() => (workspace?.invoices ?? []).filter((invoice) =>
+    Number(invoice.balance) > 0
+    && (!reportGrade || invoice.learner?.stream?.grade_level === reportGrade)
+    && (!reportStream || invoice.learner?.stream_id === reportStream),
+  ), [reportGrade, reportStream, workspace?.invoices]);
+
+  const creditByInvoice = useMemo(() => {
+    const credits = new Map<string, number>();
+    for (const rollover of workspace?.creditRollovers ?? []) {
+      credits.set(
+        rollover.target_invoice_id,
+        (credits.get(rollover.target_invoice_id) ?? 0) + Number(rollover.amount),
+      );
+    }
+    return credits;
+  }, [workspace?.creditRollovers]);
+  const creditOutByInvoice = useMemo(() => {
+    const credits = new Map<string, number>();
+    for (const rollover of workspace?.creditRolloversOut ?? []) {
+      credits.set(
+        rollover.source_invoice_id,
+        (credits.get(rollover.source_invoice_id) ?? 0) + Number(rollover.amount),
+      );
+    }
+    return credits;
+  }, [workspace?.creditRolloversOut]);
+  const totals = useMemo(() => (workspace?.invoices ?? []).reduce(
+    (summary, invoice) => {
+      summary.billed += Number(invoice.billed_amount);
+      summary.paid += Number(invoice.paid_amount);
+      summary.balance += Number(invoice.balance) + (creditOutByInvoice.get(invoice.id) ?? 0);
+      return summary;
+    },
+    { billed: 0, paid: 0, balance: 0 },
+  ), [creditOutByInvoice, workspace?.invoices]);
+  const statementTotals = useMemo(() => statementRows.reduce(
+    (summary, invoice) => {
+      const currentBalance = Number(invoice.balance) + (creditOutByInvoice.get(invoice.id) ?? 0);
+      summary.billed += Number(invoice.billed_amount);
+      summary.paid += Number(invoice.paid_amount);
+      summary.balance += currentBalance;
+      summary.credit += Math.max(-currentBalance, 0);
+      return summary;
+    },
+    { billed: 0, paid: 0, balance: 0, credit: 0 },
+  ), [creditOutByInvoice, statementRows]);
 
   async function saveStructure(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -212,7 +289,11 @@ export default function FeesPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not generate fee invoices.');
-      setNotice(`${result.created} invoice${result.created === 1 ? '' : 's'} generated. Existing invoices were left unchanged.`);
+      const appliedCredit = Number(result.creditApplied ?? 0);
+      setNotice(
+        `${result.created} invoice${result.created === 1 ? '' : 's'} generated.`
+        + (appliedCredit > 0 ? ` ${formatKes(appliedCredit)} in prior-term credit was applied automatically.` : ' Any available prior-term credit was checked and applied.'),
+      );
       await loadWorkspace(termId);
     } catch (generateError: unknown) {
       setError(generateError instanceof Error ? generateError.message : 'Could not generate invoices.');
@@ -311,6 +392,51 @@ export default function FeesPage() {
     } finally {
       setSendingReminders(false);
     }
+  }
+
+  function exportArrearsCsv() {
+    if (!workspace) return;
+    const cell = (value: string | number) => {
+      const text = String(value);
+      const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const rows = [
+      ['Admission Number', 'Learner Name', 'Grade', 'Stream', 'Billed (KES)', 'Paid (KES)', 'Arrears (KES)', 'Last Payment Reference', 'Last Payment Method'],
+      ...arrearsRows.map((invoice) => {
+        const payment = lastPaymentByInvoice.get(invoice.id);
+        return [
+          invoice.learner?.admission_number ?? '',
+          invoice.learner ? `${invoice.learner.first_name} ${invoice.learner.last_name}` : '',
+          invoice.learner?.stream?.grade_level ?? '',
+          invoice.learner?.stream?.stream_name ?? '',
+          Number(invoice.billed_amount).toFixed(2),
+          Number(invoice.paid_amount).toFixed(2),
+          Number(invoice.balance).toFixed(2),
+          payment?.trans_id ?? '',
+          payment?.payment_channel.replaceAll('_', ' ') ?? '',
+        ];
+      }),
+    ];
+    const csv = `\uFEFF${rows.map((row) => row.map(cell).join(',')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `arrears-${workspace.term?.academic_year}-term-${workspace.term?.term_number}.csv`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function printStatements(invoiceIds: string[]) {
+    if (!invoiceIds.length) return;
+    setPrintStatementIds(invoiceIds);
+    window.setTimeout(() => window.print(), 150);
+  }
+
+  function toggleStatementSelection(invoiceId: string) {
+    setSelectedStatementIds((current) => current.includes(invoiceId)
+      ? current.filter((id) => id !== invoiceId)
+      : [...current, invoiceId]);
   }
 
   return (
@@ -432,6 +558,151 @@ export default function FeesPage() {
                   </tbody>
                 </table>
               </div>
+            )}
+          </section>
+
+          <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 p-5">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <h2 className="font-bold text-[#0F172A]">Termly Fee Statements &amp; Arrears Report</h2>
+                  <p className="mt-1 text-sm text-slate-500">Filter this term’s learner statements, review current credits, and print or export the filtered arrears.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={exportArrearsCsv}
+                    disabled={!arrearsRows.length}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#065F46] px-3 py-2 text-sm font-semibold text-[#065F46] disabled:opacity-50"
+                  >
+                    <Download size={15} /> Export Arrears List (CSV)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printStatements(statementRows.map((invoice) => invoice.id))}
+                    disabled={!statementRows.length}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#065F46] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    <Printer size={15} /> Print All Filtered
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printStatements(selectedStatementIds.filter((id) => statementRows.some((invoice) => invoice.id === id)))}
+                    disabled={!selectedStatementIds.length}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                  >
+                    <FileText size={15} /> Print Selected ({selectedStatementIds.length})
+                  </button>
+                </div>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <label className="text-sm font-medium text-slate-700">
+                  Grade
+                  <select className={fieldClass} value={reportGrade} onChange={(event) => {
+                    setReportGrade(event.target.value);
+                    setReportStream('');
+                  }}>
+                    <option value="">All grades</option>
+                    {gradeOptions.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+                  </select>
+                </label>
+                <label className="text-sm font-medium text-slate-700">
+                  Stream
+                  <select className={fieldClass} value={reportStream} onChange={(event) => setReportStream(event.target.value)}>
+                    <option value="">All streams</option>
+                    {workspace.streams.filter((stream) => !reportGrade || stream.grade_level === reportGrade).map((stream) => (
+                      <option key={stream.id} value={stream.id}>{stream.grade_level} · {stream.stream_name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm font-medium text-slate-700">
+                  Balance status
+                  <select className={fieldClass} value={reportBalanceStatus} onChange={(event) => setReportBalanceStatus(event.target.value as 'all' | 'arrears' | 'cleared')}>
+                    <option value="all">All</option>
+                    <option value="arrears">With Arrears</option>
+                    <option value="cleared">Cleared / Overpaid</option>
+                  </select>
+                </label>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  { label: 'Total billed', value: statementTotals.billed },
+                  { label: 'Total paid / applied', value: statementTotals.paid },
+                  { label: 'Current balance', value: statementTotals.balance },
+                  { label: 'Available credit', value: statementTotals.credit },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-lg bg-slate-50 p-3">
+                    <p className="text-xs font-medium text-slate-500">{item.label}</p>
+                    <p className="mt-1 font-bold text-slate-900">{formatKes(item.value)}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {statementRows.length ? (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all filtered fee statements"
+                          checked={statementRows.length > 0 && statementRows.every((invoice) => selectedStatementIds.includes(invoice.id))}
+                          onChange={(event) => setSelectedStatementIds((current) => event.target.checked
+                            ? [...new Set([...current, ...statementRows.map((invoice) => invoice.id)])]
+                            : current.filter((id) => !statementRows.some((invoice) => invoice.id === id)))}
+                        />
+                      </th>
+                      <th className="px-4 py-3">Learner</th>
+                      <th className="px-4 py-3">Grade / Stream</th>
+                      <th className="px-4 py-3">Billed</th>
+                      <th className="px-4 py-3">Paid / Applied</th>
+                      <th className="px-4 py-3">Balance / Credit</th>
+                      <th className="px-4 py-3">Last Payment Reference</th>
+                      <th className="px-4 py-3"><span className="sr-only">Print</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {statementRows.map((invoice) => {
+                      const lastPayment = lastPaymentByInvoice.get(invoice.id);
+                      const balance = Number(invoice.balance) + (creditOutByInvoice.get(invoice.id) ?? 0);
+                      const creditAmount = creditByInvoice.get(invoice.id) ?? 0;
+                      const carriedForward = creditOutByInvoice.get(invoice.id) ?? 0;
+                      return (
+                        <tr key={invoice.id}>
+                          <td className="px-4 py-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select statement for ${learnerLabel(invoice.learner)}`}
+                              checked={selectedStatementIds.includes(invoice.id)}
+                              onChange={() => toggleStatementSelection(invoice.id)}
+                            />
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800">{learnerLabel(invoice.learner)}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{invoice.learner?.stream ? `${invoice.learner.stream.grade_level} · ${invoice.learner.stream.stream_name}` : '—'}</td>
+                          <td className="whitespace-nowrap px-4 py-3">{formatKes(invoice.billed_amount)}</td>
+                          <td className="whitespace-nowrap px-4 py-3">{formatKes(invoice.paid_amount)}</td>
+                          <td className={`whitespace-nowrap px-4 py-3 font-semibold ${balance < 0 ? 'text-blue-700' : balance > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                            {balance < 0 ? `${formatKes(Math.abs(balance))} credit` : formatKes(balance)}
+                            {creditAmount > 0 && <span className="block text-xs font-normal text-slate-500">includes {formatKes(creditAmount)} rollover</span>}
+                            {carriedForward > 0 && <span className="block text-xs font-normal text-slate-500">{formatKes(carriedForward)} carried forward</span>}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600">
+                            {lastPayment ? <><span className="font-medium">{lastPayment.trans_id}</span><span className="block capitalize">{lastPayment.payment_channel.replaceAll('_', ' ')}</span></> : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button type="button" onClick={() => printStatements([invoice.id])} aria-label={`Print statement for ${learnerLabel(invoice.learner)}`} className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                              <Printer size={14} /> Print
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="p-8 text-center text-sm text-slate-500">No fee statements match these filters.</p>
             )}
           </section>
 
@@ -592,6 +863,51 @@ export default function FeesPage() {
         </>
       )}
 
+      {workspace && printStatementIds.length > 0 && (
+        <div id="fee-statements-print" className="hidden">
+          {workspace.invoices.filter((invoice) => printStatementIds.includes(invoice.id)).map((invoice) => {
+            const lastPayment = lastPaymentByInvoice.get(invoice.id);
+            const rolledCredit = creditByInvoice.get(invoice.id) ?? 0;
+            const carriedForward = creditOutByInvoice.get(invoice.id) ?? 0;
+            const balance = Number(invoice.balance) + carriedForward;
+            return (
+              <article key={invoice.id} className="fee-statement-page mx-auto max-w-3xl bg-white p-8 text-slate-900">
+                <header className="border-b-2 border-[#065F46] pb-5 text-center">
+                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#D97706]">OFFICIAL FEE STATEMENT</p>
+                  <h1 className="mt-2 text-2xl font-extrabold uppercase text-[#065F46]">{workspace.school.name}</h1>
+                  <p className="mt-2 text-sm">Academic Year {workspace.term?.academic_year} · Term {workspace.term?.term_number}</p>
+                </header>
+                <section className="mt-6 grid grid-cols-2 gap-4 text-sm">
+                  <p><strong>Learner:</strong> {invoice.learner ? `${invoice.learner.first_name} ${invoice.learner.last_name}` : 'Learner unavailable'}</p>
+                  <p><strong>Admission No.:</strong> {invoice.learner?.admission_number ?? '—'}</p>
+                  <p><strong>Grade / Stream:</strong> {invoice.learner?.stream ? `${invoice.learner.stream.grade_level} · ${invoice.learner.stream.stream_name}` : '—'}</p>
+                  <p><strong>Boarding:</strong> {invoice.learner?.boarding_status ?? '—'}</p>
+                </section>
+                <table className="mt-7 w-full border-collapse text-sm">
+                  <tbody>
+                    <tr><th className="border border-slate-300 bg-slate-50 p-3 text-left">Term charges</th><td className="border border-slate-300 p-3 text-right">{formatKes(invoice.billed_amount)}</td></tr>
+                    <tr><th className="border border-slate-300 bg-slate-50 p-3 text-left">Payments / credits applied</th><td className="border border-slate-300 p-3 text-right">{formatKes(invoice.paid_amount)}</td></tr>
+                    {rolledCredit > 0 && <tr><th className="border border-slate-300 bg-slate-50 p-3 text-left">Prior-term credit rolled over</th><td className="border border-slate-300 p-3 text-right">{formatKes(rolledCredit)}</td></tr>}
+                    {carriedForward > 0 && <tr><th className="border border-slate-300 bg-slate-50 p-3 text-left">Credit carried forward</th><td className="border border-slate-300 p-3 text-right">{formatKes(carriedForward)}</td></tr>}
+                    <tr><th className="border border-slate-300 bg-slate-50 p-3 text-left">{balance < 0 ? 'Credit available' : 'Outstanding balance'}</th><td className="border border-slate-300 p-3 text-right font-bold">{formatKes(Math.abs(balance))}</td></tr>
+                  </tbody>
+                </table>
+                <section className="mt-6 text-sm">
+                  <h2 className="font-bold">Most recent payment</h2>
+                  {lastPayment ? (
+                    <p className="mt-2">{lastPayment.trans_id} · {lastPayment.payment_channel.replaceAll('_', ' ')} · {formatKes(lastPayment.amount)} · {new Date(lastPayment.paid_at).toLocaleDateString('en-KE')}</p>
+                  ) : <p className="mt-2 text-slate-600">No payment receipt is recorded for this term.</p>}
+                </section>
+                <footer className="mt-14 grid grid-cols-2 gap-12 text-center text-xs">
+                  <div><div className="h-8 border-b border-slate-500" /><p className="mt-2">Bursar&apos;s Signature / Date</p></div>
+                  <div><div className="h-8 border-b border-slate-500" /><p className="mt-2">Parent / Guardian Signature / Date</p></div>
+                </footer>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
       {receiptInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
           if (event.target === event.currentTarget && !savingReceipt) setReceiptInvoice(null);
@@ -691,6 +1007,20 @@ export default function FeesPage() {
           </section>
         </div>
       )}
+      <style jsx global>{`
+        @media print {
+          @page { size: A4; margin: 14mm; }
+          body { background: white !important; }
+          body * { visibility: hidden !important; }
+          #fee-statements-print, #fee-statements-print * { visibility: visible !important; }
+          #fee-statements-print { display: block !important; position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; max-width: none !important; }
+          .fee-statement-page { max-width: none !important; padding: 0 !important; }
+          .fee-statement-page:not(:last-child) { break-after: page; page-break-after: always; }
+          aside, nav, button { display: none !important; }
+          main { padding: 0 !important; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        }
+      `}</style>
     </div>
   );
 }

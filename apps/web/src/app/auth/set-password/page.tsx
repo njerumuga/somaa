@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { Eye, EyeOff } from 'lucide-react';
 import type { StaffRole } from '@somaa/shared';
 import { createBrowserSupabaseClient } from '../../../lib/supabase-browser';
 
@@ -31,6 +32,8 @@ export default function SetPasswordPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -196,27 +199,53 @@ export default function SetPasswordPage() {
             <form className="mt-5 space-y-4" onSubmit={handleSetPassword}>
               <label className="block text-sm font-medium text-slate-700">
                 New Password
-                <input
-                  className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
+                <span className="relative mt-1.5 block">
+                  <input
+                    id="set-password"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    aria-controls="set-password"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
               </label>
               <label className="block text-sm font-medium text-slate-700">
                 Confirm Password
-                <input
-                  className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                  value={passwordConfirm}
-                  onChange={(event) => setPasswordConfirm(event.target.value)}
-                />
+                <span className="relative mt-1.5 block">
+                  <input
+                    id="set-password-confirm"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={showPasswordConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                    value={passwordConfirm}
+                    onChange={(event) => setPasswordConfirm(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPasswordConfirm ? 'Hide confirmation password' : 'Show confirmation password'}
+                    aria-pressed={showPasswordConfirm}
+                    aria-controls="set-password-confirm"
+                    onClick={() => setShowPasswordConfirm((visible) => !visible)}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {showPasswordConfirm ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
               </label>
               {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
               {message && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{message}</p>}
