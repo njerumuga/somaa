@@ -7,7 +7,7 @@ export const config = {
 
 export async function middleware(req: NextRequest) {
   const hostname = req.nextUrl.hostname.toLowerCase().replace(/\.$/, '');
-  const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.co.ke')
+  const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke')
     .toLowerCase()
     .replace(/\.$/, '');
 

@@ -28,6 +28,7 @@ function toSlug(value: string) {
 }
 
 export default function OnboardingPage() {
+  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke';
   const [form, setForm] = useState(initialForm);
   const [slugEdited, setSlugEdited] = useState(false);
   const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
@@ -167,7 +168,7 @@ export default function OnboardingPage() {
                       }}
                     />
                     <span className="flex items-center bg-slate-100 px-3 text-sm text-slate-500">
-                      .somaa.co.ke
+                      .{rootDomain}
                     </span>
                   </div>
                   <p

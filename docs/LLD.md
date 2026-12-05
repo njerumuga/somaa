@@ -275,6 +275,23 @@ worker also needs the existing HTTPS `WORKER_PUBLIC_URL`,
 `DARAJA_WEBHOOK_SECRET`, `WORKER_INTERNAL_TOKEN`, Supabase service role, and
 Redis. Never place master Daraja secrets in `NEXT_PUBLIC_` variables.
 
+## 3.10 Public School Website CMS
+Apply `supabase/migrations/0008_school_website_cms.sql` after migration `0007`.
+It adds `schools.website_config` for the public-site brand, leadership, CBC
+programmes, admissions, gallery, and contact details, plus the public
+`school-media` Storage bucket. Media is limited to 5 MB JPEG, PNG, WebP, or GIF
+images. Public visitors can read media; authenticated staff can manage only
+objects under their own `{school_id}/...` path while their `staff_profiles`
+membership is active.
+
+The public school homepage at `/sites/{slug}` submits short parent enquiries
+directly to `admission_inquiries`. The table permits public inserts for active
+schools and limits staff reads/updates to active staff profiles in the
+authenticated tenant. The website builder at `/dashboard/website` manages
+school configuration, uploaded media, and inquiry statuses (`new`,
+`contacted`, `admitted`, and `archived`); its inquiry API also uses the
+authenticated RLS-protected client.
+
 ## 4. External API & Webhook Specifications (`apps/worker`)
 
 ### 4.1 Safaricom Daraja M-Pesa C2B Flow

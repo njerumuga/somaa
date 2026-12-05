@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 export default function SomaaLandingPage() {
+  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke';
   return (
     <main className="min-h-screen flex flex-col justify-between">
       <header className="border-b bg-white px-6 py-4 flex items-center justify-between">
@@ -8,9 +9,7 @@ export default function SomaaLandingPage() {
           <div className="h-8 w-8 rounded-lg bg-somaa-primary text-white font-bold flex items-center justify-center">
             S
           </div>
-          <span className="text-xl font-bold tracking-tight text-somaa-secondary">
-            Somaa<span className="text-somaa-primary">.co.ke</span>
-          </span>
+          <span className="text-xl font-bold tracking-tight text-somaa-secondary">Somaa</span>
         </div>
         <div className="flex items-center gap-4">
           <Link href="/login" className="text-sm font-medium text-slate-600 hover:text-somaa-secondary">
@@ -33,7 +32,8 @@ export default function SomaaLandingPage() {
           Run Your Entire School, M-Pesa Fees & Website in One Place.
         </h1>
         <p className="text-lg text-slate-600 mb-8 max-w-2xl mx-auto">
-          Instant school website on <code className="text-somaa-primary font-semibold">yourschool.somaa.co.ke</code>,
+          Instant school website on{' '}
+          <code className="text-somaa-primary font-semibold">yourschool.{rootDomain}</code>,
           automated M-Pesa reconciliation, offline CBC grading, and a zero-login WhatsApp parent bot.
         </p>
         <div className="flex justify-center gap-4">
