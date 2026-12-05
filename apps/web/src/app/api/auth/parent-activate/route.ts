@@ -4,9 +4,26 @@ import type { User } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { normalizeKenyanPhone } from '@somaa/shared';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
-import { enforceRateLimit } from '../../../../lib/redis';
 import { requestIpHash } from '../../../../lib/request-ip';
 import { parentPhoneAlias } from '../../../../lib/kenyan-phone';
+
+interface MemoryRateLimitBucket {
+  count: number;
+  expiresAt: number;
+}
+
+const memoryRateLimitBuckets = new Map<string, MemoryRateLimitBucket>();
+const inMemoryLimit = 20_000;
+let rateLimitCalls = 0;
+let warnedMissingUpstashConfig = false;
+
+const rateLimitScript = `
+  local count = redis.call('INCR', KEYS[1])
+  if count == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+  end
+  return count
+`;
 
 const activationSchema = z.object({
   phone: z.string().trim().min(1).max(40),
@@ -25,6 +42,69 @@ const staffRoles = new Set([
   'gate',
   'driver',
 ]);
+
+function enforceInMemoryRateLimit(key: string, limit: number, windowSeconds: number): boolean {
+  const now = Date.now();
+  const bucket = memoryRateLimitBuckets.get(key);
+  let count: number;
+  if (!bucket || bucket.expiresAt <= now) {
+    memoryRateLimitBuckets.set(key, { count: 1, expiresAt: now + windowSeconds * 1000 });
+    count = 1;
+  } else {
+    bucket.count += 1;
+    memoryRateLimitBuckets.set(key, bucket);
+    count = bucket.count;
+  }
+
+  rateLimitCalls += 1;
+  if (rateLimitCalls % 128 === 0 || memoryRateLimitBuckets.size > inMemoryLimit) {
+    for (const [bucketKey, value] of memoryRateLimitBuckets) {
+      if (value.expiresAt <= now) memoryRateLimitBuckets.delete(bucketKey);
+    }
+    while (memoryRateLimitBuckets.size > inMemoryLimit) {
+      const oldestKey = memoryRateLimitBuckets.keys().next().value;
+      if (!oldestKey) break;
+      memoryRateLimitBuckets.delete(oldestKey);
+    }
+  }
+
+  return count <= limit;
+}
+
+async function enforceParentActivationRateLimit(
+  key: string,
+  limit: number,
+  windowSeconds: number,
+): Promise<boolean> {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) {
+    if (!warnedMissingUpstashConfig) {
+      const missing = [
+        !url && 'UPSTASH_REDIS_REST_URL',
+        !token && 'UPSTASH_REDIS_REST_TOKEN',
+      ].filter(Boolean);
+      console.warn(`Parent activation rate limiting is using in-memory fallback; missing ${missing.join(', ')}.`);
+      warnedMissingUpstashConfig = true;
+    }
+    return enforceInMemoryRateLimit(key, limit, windowSeconds);
+  }
+
+  const response = await fetch(url.replace(/\/+$/, ''), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(['EVAL', rateLimitScript, '1', key, String(windowSeconds)]),
+    signal: AbortSignal.timeout(3000),
+  });
+  const result = await response.json() as { result?: number | string; error?: string };
+  if (!response.ok || result.error || result.result === undefined) {
+    throw new Error(result.error || `Upstash rate limiter returned HTTP ${response.status}.`);
+  }
+  return Number(result.result) <= limit;
+}
 
 async function findExistingAuthUser(
   supabase: ReturnType<typeof createSupabaseAdminClient>,
@@ -69,10 +149,19 @@ export async function POST(request: Request) {
   }
 
   const phoneHash = createHash('sha256').update(phone).digest('hex');
+  const missingSupabaseEnv = [
+    !process.env.NEXT_PUBLIC_SUPABASE_URL && 'NEXT_PUBLIC_SUPABASE_URL',
+    !process.env.SUPABASE_SERVICE_ROLE_KEY && 'SUPABASE_SERVICE_ROLE_KEY',
+  ].filter(Boolean);
+  if (missingSupabaseEnv.length > 0) {
+    console.error(`Parent activation configuration missing: ${missingSupabaseEnv.join(', ')}.`);
+    return NextResponse.json({ error: 'Parent activation is not configured. Contact the school office.' }, { status: 503 });
+  }
+
   try {
     const [withinIpLimit, withinPhoneLimit] = await Promise.all([
-      enforceRateLimit(`parent-activate:ip:${requestIpHash(request)}`, 20, 3600),
-      enforceRateLimit(`parent-activate:phone:${phoneHash}`, 5, 3600),
+      enforceParentActivationRateLimit(`parent-activate:ip:${requestIpHash(request)}`, 20, 3600),
+      enforceParentActivationRateLimit(`parent-activate:phone:${phoneHash}`, 5, 3600),
     ]);
     if (!withinIpLimit || !withinPhoneLimit) {
       return NextResponse.json({ error: 'Too many activation attempts. Please try again later.' }, { status: 429 });

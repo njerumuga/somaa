@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { normalizeKenyanPhone, type StaffRole } from '@somaa/shared';
 import { createBrowserSupabaseClient } from '../../lib/supabase-browser';
@@ -27,6 +28,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [visiblePasswordFields, setVisiblePasswordFields] = useState<Record<string, boolean>>({});
   const [phone, setPhone] = useState('');
   const [admissionNumber, setAdmissionNumber] = useState('');
   const [parentPassword, setParentPassword] = useState('');
@@ -36,6 +38,10 @@ export default function LoginPage() {
   const [resetSent, setResetSent] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  function togglePasswordVisibility(field: string) {
+    setVisiblePasswordFields((current) => ({ ...current, [field]: !current[field] }));
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -323,27 +329,53 @@ export default function LoginPage() {
               </label>}
               <label className="block text-sm font-medium text-slate-700">
                 {parentActivation ? 'Create Password / PIN' : 'Password / PIN'}
-                <input
-                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-                  type="password"
-                  autoComplete={parentActivation ? 'new-password' : 'current-password'}
-                  minLength={parentActivation ? 6 : undefined}
-                  required
-                  value={parentPassword}
-                  onChange={(event) => setParentPassword(event.target.value)}
-                />
+                <span className="relative mt-2 block">
+                  <input
+                    id="parent-password"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={visiblePasswordFields.parent ? 'text' : 'password'}
+                    autoComplete={parentActivation ? 'new-password' : 'current-password'}
+                    minLength={parentActivation ? 6 : undefined}
+                    required
+                    value={parentPassword}
+                    onChange={(event) => setParentPassword(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={visiblePasswordFields.parent ? 'Hide password or PIN' : 'Show password or PIN'}
+                    aria-pressed={Boolean(visiblePasswordFields.parent)}
+                    aria-controls="parent-password"
+                    onClick={() => togglePasswordVisibility('parent')}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {visiblePasswordFields.parent ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
               </label>
               {parentActivation && <label className="block text-sm font-medium text-slate-700">
                 Confirm Password / PIN
-                <input
-                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={6}
-                  required
-                  value={parentPasswordConfirm}
-                  onChange={(event) => setParentPasswordConfirm(event.target.value)}
-                />
+                <span className="relative mt-2 block">
+                  <input
+                    id="parent-password-confirm"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={visiblePasswordFields.parentConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={6}
+                    required
+                    value={parentPasswordConfirm}
+                    onChange={(event) => setParentPasswordConfirm(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={visiblePasswordFields.parentConfirm ? 'Hide confirmation password or PIN' : 'Show confirmation password or PIN'}
+                    aria-pressed={Boolean(visiblePasswordFields.parentConfirm)}
+                    aria-controls="parent-password-confirm"
+                    onClick={() => togglePasswordVisibility('parentConfirm')}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {visiblePasswordFields.parentConfirm ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
               </label>}
               <button
                 className="w-full rounded-lg bg-[#065F46] px-5 py-3 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
@@ -382,27 +414,53 @@ export default function LoginPage() {
               </label>}
               {!resetMode && <label className="block text-sm font-medium text-slate-700">
                 {inviteMode ? 'New password' : 'Password'}
-                <input
-                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-                  type="password"
-                  autoComplete={inviteMode ? 'new-password' : 'current-password'}
-                  minLength={inviteMode ? 8 : undefined}
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
+                <span className="relative mt-2 block">
+                  <input
+                    id="staff-password"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={visiblePasswordFields.staff ? 'text' : 'password'}
+                    autoComplete={inviteMode ? 'new-password' : 'current-password'}
+                    minLength={inviteMode ? 8 : undefined}
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={visiblePasswordFields.staff ? 'Hide password' : 'Show password'}
+                    aria-pressed={Boolean(visiblePasswordFields.staff)}
+                    aria-controls="staff-password"
+                    onClick={() => togglePasswordVisibility('staff')}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {visiblePasswordFields.staff ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
               </label>}
               {inviteMode && !resetMode && <label className="block text-sm font-medium text-slate-700">
                 Confirm password
-                <input
-                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                  value={passwordConfirm}
-                  onChange={(event) => setPasswordConfirm(event.target.value)}
-                />
+                <span className="relative mt-2 block">
+                  <input
+                    id="staff-password-confirm"
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    type={visiblePasswordFields.staffConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                    value={passwordConfirm}
+                    onChange={(event) => setPasswordConfirm(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={visiblePasswordFields.staffConfirm ? 'Hide confirmation password' : 'Show confirmation password'}
+                    aria-pressed={Boolean(visiblePasswordFields.staffConfirm)}
+                    aria-controls="staff-password-confirm"
+                    onClick={() => togglePasswordVisibility('staffConfirm')}
+                    className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-slate-800"
+                  >
+                    {visiblePasswordFields.staffConfirm ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </span>
               </label>}
               {resetSent && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">If an account exists for this email, a password reset link has been sent.</p>}
               <button
