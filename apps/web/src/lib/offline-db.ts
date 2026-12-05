@@ -69,28 +69,48 @@ class SomaaOfflineDB extends Dexie {
 
   constructor() {
     super('SomaaOfflineDB');
-    this.version(2).stores({
+    this.version(3).stores({
       offline_attendance:
-        'id, school_id, learner_id, date, sync_status, client_updated_at, &[school_id+learner_id+date], &[school_id+sync_status]',
+        'id, school_id, learner_id, date, sync_status, client_updated_at, &[school_id+learner_id+date], [school_id+sync_status]',
       offline_assessments:
-        'id, school_id, term_id, stream_id, learner_id, subject_code, sync_status, client_updated_at, [school_id+term_id+stream_id], &[school_id+term_id+learner_id+subject_code], &[school_id+sync_status]',
+        'id, school_id, term_id, stream_id, learner_id, subject_code, sync_status, client_updated_at, [school_id+term_id+stream_id], [school_id+term_id+learner_id+subject_code], [school_id+sync_status]',
       classroom_rosters: 'id, school_id, stream_id',
       classroom_contexts: 'id, school_id',
+    }).upgrade(async (transaction) => {
+      const assessments = transaction.table<OfflineAssessmentRecord, string>('offline_assessments');
+      const records = await assessments.toArray();
+      const migrated = records.map((record) => ({
+        ...record,
+        id: isUuid(record.id) ? record.id : crypto.randomUUID(),
+      }));
+      if (migrated.some((record, index) => record.id !== records[index].id)) {
+        await assessments.clear();
+        await assessments.bulkPut(migrated);
+      }
     });
   }
 }
 
 export const somaaOfflineDb = new SomaaOfflineDB();
 
-function assessmentRecordId(
-  schoolId: string,
-  termId: string,
-  learnerId: string,
-  subjectCode: string,
-): string {
-  return [schoolId, termId, learnerId, subjectCode]
-    .map((part) => encodeURIComponent(part))
-    .join(':');
+function isUuid(value: string): boolean {
+  return /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(value);
+}
+
+async function findAssessmentRecord(input: {
+  school_id: string;
+  term_id: string;
+  stream_id: string;
+  learner_id: string;
+  subject_code: string;
+}): Promise<OfflineAssessmentRecord | undefined> {
+  return somaaOfflineDb.offline_assessments
+    .where('[school_id+term_id+stream_id]')
+    .equals([input.school_id, input.term_id, input.stream_id])
+    .filter((record) =>
+      record.learner_id === input.learner_id
+      && record.subject_code === input.subject_code)
+    .first();
 }
 
 export async function cacheClassroomContext(input: Omit<CachedClassroomContext, 'id' | 'refreshed_at'>) {
@@ -124,24 +144,16 @@ export async function cacheAssessmentMarks(input: {
 }): Promise<void> {
   const rows: OfflineAssessmentRecord[] = [];
   for (const mark of input.marks) {
-    const key = [input.schoolId, input.termId, mark.learner_id, input.subjectCode] as [
-      string,
-      string,
-      string,
-      string,
-    ];
-    const current = await somaaOfflineDb.offline_assessments
-      .where('[school_id+term_id+learner_id+subject_code]')
-      .equals(key)
-      .first();
+    const current = await findAssessmentRecord({
+      school_id: input.schoolId,
+      term_id: input.termId,
+      stream_id: input.streamId,
+      learner_id: mark.learner_id,
+      subject_code: input.subjectCode,
+    });
     if (current?.sync_status === 'pending') continue;
     rows.push({
-      id: current?.id ?? assessmentRecordId(
-        input.schoolId,
-        input.termId,
-        mark.learner_id,
-        input.subjectCode,
-      ),
+      id: current?.id ?? crypto.randomUUID(),
       school_id: input.schoolId,
       term_id: input.termId,
       stream_id: input.streamId,
@@ -187,24 +199,10 @@ export async function saveAssessmentsOffline(
   const now = new Date().toISOString();
   const rows: OfflineAssessmentRecord[] = [];
   for (const mark of input) {
-    const key = [mark.school_id, mark.term_id, mark.learner_id, mark.subject_code] as [
-      string,
-      string,
-      string,
-      string,
-    ];
-    const current = await somaaOfflineDb.offline_assessments
-      .where('[school_id+term_id+learner_id+subject_code]')
-      .equals(key)
-      .first();
+    const current = await findAssessmentRecord(mark);
     rows.push({
       ...mark,
-      id: current?.id ?? assessmentRecordId(
-        mark.school_id,
-        mark.term_id,
-        mark.learner_id,
-        mark.subject_code,
-      ),
+      id: current?.id ?? crypto.randomUUID(),
       sync_status: 'pending',
       client_updated_at: now,
     });
