@@ -93,7 +93,10 @@ export async function PUT(request: Request) {
 
   const parsed = updateSchema.safeParse(payload);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Website settings are invalid.' }, { status: 400 });
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || 'Website settings are invalid' },
+      { status: 400 },
+    );
   }
 
   try {

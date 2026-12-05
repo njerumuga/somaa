@@ -160,22 +160,23 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
 
   let school = savedSchool;
   if (preview === '1' && draft) {
-    if (draft.length > 45_000) notFound();
-    let draftValue: unknown;
-    try {
-      draftValue = JSON.parse(draft);
-    } catch {
-      notFound();
+    if (draft.length <= 45_000) {
+      try {
+        const draftValue: unknown = JSON.parse(draft);
+        const parsedDraft = previewDraftSchema.safeParse(draftValue);
+        if (parsedDraft.success) {
+          school = {
+            ...savedSchool,
+            website_config: parsedDraft.data.website_config as WebsiteConfig,
+            county: parsedDraft.data.county,
+            website_sections: parsedDraft.data.website_sections,
+            theme_colors: parsedDraft.data.theme_colors,
+          };
+        }
+      } catch {
+        // A malformed preview draft should not make a saved school site unavailable.
+      }
     }
-    const parsedDraft = previewDraftSchema.safeParse(draftValue);
-    if (!parsedDraft.success) notFound();
-    school = {
-      ...savedSchool,
-      website_config: parsedDraft.data.website_config as WebsiteConfig,
-      county: parsedDraft.data.county,
-      website_sections: parsedDraft.data.website_sections,
-      theme_colors: parsedDraft.data.theme_colors,
-    };
   }
 
   const config = {

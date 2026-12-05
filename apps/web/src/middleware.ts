@@ -16,6 +16,10 @@ export async function middleware(req: NextRequest) {
     hostname === `www.${rootDomain}` ||
     hostname === 'localhost';
 
+  if (isRootHost && req.nextUrl.pathname.startsWith('/sites/')) {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({ request: req });
   const isProtectedRoute =
     req.nextUrl.pathname.startsWith('/dashboard') ||

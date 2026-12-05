@@ -22,6 +22,13 @@ export interface WebsiteGalleryItem {
   category: GalleryCategory;
 }
 
+export interface WebsiteStats {
+  students?: number;
+  teachers?: number;
+  kcpe_mean?: string;
+  years_of_excellence?: number;
+}
+
 export interface WebsiteConfig {
   logo_url: string;
   hero_image_url: string;
@@ -38,6 +45,7 @@ export interface WebsiteConfig {
   teachers: number;
   kcpe_mean: string;
   years_of_excellence: number;
+  stats?: WebsiteStats;
   programs: WebsiteProgram[];
   clubs: string[];
   term_dates: string;
@@ -63,14 +71,23 @@ const websiteProgramSchema = z.object({
 
 const websiteGalleryItemSchema = z.object({
   id: z.string().min(1).max(100),
-  url: z.string().url().max(2048),
+  url: z.union([z.string().url().max(2048), z.literal(''), z.null()]).transform((value) => value ?? ''),
   caption: z.string().max(240),
   category: z.enum(galleryCategories),
 });
 
+const optionalUrlSchema = z
+  .union([z.string().url().max(2048), z.literal(''), z.null()])
+  .optional()
+  .transform((value) => value ?? '');
+const optionalEmailSchema = z
+  .union([z.string().email().max(254), z.literal(''), z.null()])
+  .optional()
+  .transform((value) => value ?? '');
+
 export const websiteConfigSchema = z.object({
-  logo_url: z.string().max(2048),
-  hero_image_url: z.string().max(2048),
+  logo_url: optionalUrlSchema,
+  hero_image_url: optionalUrlSchema,
   motto: z.string().max(300),
   tagline: z.string().max(300),
   about_summary: z.string().max(3000),
@@ -78,12 +95,18 @@ export const websiteConfigSchema = z.object({
   mission: z.string().max(1500),
   principal_name: z.string().max(120),
   principal_title: z.string().max(120),
-  principal_photo_url: z.string().max(2048),
+  principal_photo_url: optionalUrlSchema,
   principal_welcome: z.string().max(5000),
   students: z.number().int().min(0).max(100000),
   teachers: z.number().int().min(0).max(10000),
   kcpe_mean: z.string().max(40),
   years_of_excellence: z.number().int().min(0).max(300),
+  stats: z.object({
+    students: z.number().int().min(0).max(100000).optional(),
+    teachers: z.number().int().min(0).max(10000).optional(),
+    kcpe_mean: z.string().max(40).optional(),
+    years_of_excellence: z.number().int().min(0).max(300).optional(),
+  }).passthrough().optional(),
   programs: z.array(websiteProgramSchema).max(20),
   clubs: z.array(z.string().trim().min(1).max(100)).max(50),
   term_dates: z.string().max(3000),
@@ -92,13 +115,13 @@ export const websiteConfigSchema = z.object({
   gallery: z.array(websiteGalleryItemSchema).max(100),
   phone: z.string().max(40),
   whatsapp: z.string().max(40),
-  email: z.string().max(254),
+  email: optionalEmailSchema,
   physical_address: z.string().max(300),
   po_box: z.string().max(120),
-  google_maps_embed_url: z.string().max(2048),
-  facebook_url: z.string().max(2048),
-  instagram_url: z.string().max(2048),
-  youtube_url: z.string().max(2048),
+  google_maps_embed_url: optionalUrlSchema,
+  facebook_url: optionalUrlSchema,
+  instagram_url: optionalUrlSchema,
+  youtube_url: optionalUrlSchema,
 });
 
 export const defaultWebsiteConfig: WebsiteConfig = {
