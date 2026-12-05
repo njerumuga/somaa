@@ -3,7 +3,7 @@ import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'principal'], 'online_admissions');
+  const staff = await getStaffContext(['admin', 'principal', 'bursar'], 'online_admissions');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -34,6 +34,6 @@ export async function GET() {
   return NextResponse.json({
     applications: applicationsResult.data,
     streams: streamsResult.data,
-    canApprove: staff.role === 'admin',
+    canApprove: staff.role === 'admin' || staff.role === 'principal',
   });
 }

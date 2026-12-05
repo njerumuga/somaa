@@ -29,7 +29,7 @@ const gatewaySchema = z.object({
 });
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'bursar'], 'mpesa_reconciliation');
+  const staff = await getStaffContext(['admin', 'principal', 'bursar'], 'mpesa_reconciliation');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -60,7 +60,7 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const staff = await getStaffContext(['admin', 'bursar'], 'mpesa_reconciliation');
+  const staff = await getStaffContext(['admin', 'principal', 'bursar'], 'mpesa_reconciliation');
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }

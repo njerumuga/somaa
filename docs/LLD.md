@@ -292,6 +292,24 @@ school configuration, uploaded media, and inquiry statuses (`new`,
 `contacted`, `admitted`, and `archived`); its inquiry API also uses the
 authenticated RLS-protected client.
 
+## 3.11 School Roles and Learner Portals
+Apply `supabase/migrations/0009_role_based_portals.sql` after migration `0008`.
+Staff access is based on an active `staff_profiles` row for the JWT school and
+role. Teachers can read learners and streams and manage assessments and daily
+attendance; finance, subscription, and website configuration access is excluded.
+Parents and students are linked only when a confirmed Supabase Auth email or
+phone matches the guardian contact or the learner's `student_email` /
+`student_phone`. The `link_portal_user()` RPC performs this linking without
+accepting a client-supplied learner or user ID.
+
+The parent portal reads only linked learners' fee invoices/payments,
+assessments, and attendance. A parent pickup-code request sends a short-lived
+one-time code to the registered guardian phone; the portal does not expose the
+stored code hash. Student portal access is read-only and scoped to the linked
+learner, including published rows from `school_notices`. Admins and principals
+can publish notices and manage staff invitations/roles. Dashboard routes and
+service-role APIs enforce the same role boundaries as database RLS.
+
 ## 4. External API & Webhook Specifications (`apps/worker`)
 
 ### 4.1 Safaricom Daraja M-Pesa C2B Flow

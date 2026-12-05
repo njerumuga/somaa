@@ -45,7 +45,70 @@ export async function middleware(req: NextRequest) {
       },
     });
 
-    await supabase.auth.getUser();
+    const { data } = await supabase.auth.getUser();
+    if (data.user) {
+      const role = data.user.app_metadata.role;
+      const pathname = req.nextUrl.pathname;
+      const isApi = pathname.startsWith('/api/dashboard/');
+      const allowedPage =
+        pathname === '/dashboard' ||
+        pathname === '/dashboard/' ||
+        (role === 'teacher' &&
+          ['/dashboard/students', '/dashboard/attendance', '/dashboard/exams'].some(
+            (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+          )) ||
+        (role === 'bursar' &&
+          ['/dashboard/admissions', '/dashboard/fees', '/dashboard/payroll'].some(
+            (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+          ));
+      const allowedApi =
+        (role === 'teacher' &&
+          ['/api/dashboard/attendance', '/api/dashboard/exams'].some(
+            (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+          ) || pathname === '/api/dashboard/students') ||
+        (role === 'bursar' &&
+          ['/api/dashboard/admissions', '/api/dashboard/fees', '/api/dashboard/payroll'].some(
+            (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+          ));
+
+      if (
+        (pathname === '/dashboard/staff' ||
+          pathname.startsWith('/dashboard/staff/') ||
+          pathname === '/api/dashboard/staff' ||
+          pathname.startsWith('/api/dashboard/staff/')) &&
+        role !== 'admin' &&
+        role !== 'principal'
+      ) {
+        if (isApi) {
+          return NextResponse.json({ error: 'Only school administrators can manage staff roles.' }, { status: 403 });
+        }
+        const url = req.nextUrl.clone();
+        url.pathname = '/dashboard';
+        url.search = '';
+        return NextResponse.redirect(url);
+      }
+
+      if (
+        (role === 'teacher' || role === 'bursar' || role === 'staff') &&
+        ((isApi && !allowedApi) || (!isApi && !allowedPage))
+      ) {
+        if (isApi) {
+          return NextResponse.json({ error: 'You do not have permission to access this module.' }, { status: 403 });
+        }
+        const url = req.nextUrl.clone();
+        url.pathname = '/dashboard';
+        url.search = '';
+        return NextResponse.redirect(url);
+      }
+
+      if (
+        role === 'teacher' &&
+        pathname === '/api/dashboard/students' &&
+        req.method !== 'GET'
+      ) {
+        return NextResponse.json({ error: 'Teachers have read-only access to the student roster.' }, { status: 403 });
+      }
+    }
   }
 
   if (isRootHost) return response;

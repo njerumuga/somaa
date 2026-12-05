@@ -41,6 +41,7 @@ export async function getStaffContext(
     'principal',
     'bursar',
     'teacher',
+    'staff',
     'nurse',
     'librarian',
     'gate',
@@ -58,6 +59,30 @@ export async function getStaffContext(
       authorized: false,
       status: 403,
       message: 'You do not have permission to access this school workspace.',
+    };
+  }
+
+  const { data: profile, error: profileError } = await createSupabaseAdminClient()
+    .from('staff_profiles')
+    .select('id')
+    .eq('id', data.user.id)
+    .eq('school_id', schoolId)
+    .eq('role', staffRole)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (profileError) {
+    console.error('Staff membership check failed:', profileError.message);
+    return {
+      authorized: false,
+      status: 503,
+      message: 'Could not verify school staff access.',
+    };
+  }
+  if (!profile) {
+    return {
+      authorized: false,
+      status: 403,
+      message: 'Your school staff access is inactive or has changed.',
     };
   }
 

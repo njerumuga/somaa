@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileDown, LoaderCircle, Plus, Search, Upload, Users } from 'lucide-react';
-import type { LearnerRecord, SchoolStream } from '@somaa/shared';
+import type { LearnerRecord, SchoolStream, StaffRole } from '@somaa/shared';
 
 interface LearnerRow extends LearnerRecord {
   stream: { grade_level: string; stream_name: string } | null;
@@ -11,6 +11,7 @@ interface LearnerRow extends LearnerRecord {
 interface WorkspaceData {
   streams: SchoolStream[];
   learners: LearnerRow[];
+  role: StaffRole;
 }
 
 const blankLearner = {
@@ -22,13 +23,15 @@ const blankLearner = {
   stream_id: '',
   guardian_name: '',
   guardian_phone: '',
+  student_email: '',
+  student_phone: '',
 };
 
 const fieldClass =
   'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 export default function StudentsPage() {
-  const [data, setData] = useState<WorkspaceData>({ streams: [], learners: [] });
+  const [data, setData] = useState<WorkspaceData>({ streams: [], learners: [], role: 'teacher' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -41,6 +44,7 @@ export default function StudentsPage() {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [search, setSearch] = useState('');
   const [streamFilter, setStreamFilter] = useState('');
+  const canManage = data.role !== 'teacher';
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -121,6 +125,8 @@ export default function StudentsPage() {
           stream_name: stream.stream_name,
           guardian_name: learnerForm.guardian_name,
           guardian_phone: learnerForm.guardian_phone,
+          student_email: learnerForm.student_email,
+          student_phone: learnerForm.student_phone,
         }),
       });
       const result = await response.json();
@@ -188,24 +194,26 @@ export default function StudentsPage() {
             Students &amp; Streams
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Set up classes and manage the learner roster for your school.
+            {canManage ? 'Set up classes and manage the learner roster for your school.' : 'View classes and learner records for your school.'}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href="/api/dashboard/students/export"
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50"
-          >
-            <FileDown size={17} /> NEMIS / KNEC CSV
-          </a>
-          <button
-            onClick={() => setLearnerModalOpen(true)}
-            disabled={data.streams.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus size={17} /> Add learner
-          </button>
-        </div>
+        {canManage && (
+          <div className="flex flex-wrap gap-2">
+            <a
+              href="/api/dashboard/students/export"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50"
+            >
+              <FileDown size={17} /> NEMIS / KNEC CSV
+            </a>
+            <button
+              onClick={() => setLearnerModalOpen(true)}
+              disabled={data.streams.length === 0}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus size={17} /> Add learner
+            </button>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -222,7 +230,7 @@ export default function StudentsPage() {
       <div className="mt-7 grid gap-5 xl:grid-cols-[0.85fr_1.15fr]">
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="font-bold text-[#0F172A]">Grade levels &amp; streams</h2>
-          <form onSubmit={createStream} className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-[1fr_1fr_auto]">
+          {canManage && <form onSubmit={createStream} className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-[1fr_1fr_auto]">
             <label className="text-sm font-medium text-slate-700">
               Grade / form
               <input
@@ -257,7 +265,7 @@ export default function StudentsPage() {
               {savingStream ? <LoaderCircle size={16} className="animate-spin" /> : <Plus size={16} />}
               Add stream
             </button>
-          </form>
+          </form>}
 
           <div className="mt-5 max-h-60 overflow-y-auto rounded-lg border border-slate-100">
             {data.streams.length === 0 ? (
@@ -277,7 +285,7 @@ export default function StudentsPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        {canManage && <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-bold text-[#0F172A]">Bulk CSV upload</h2>
@@ -316,7 +324,7 @@ export default function StudentsPage() {
           <p className="mt-3 text-xs leading-5 text-slate-500">
             Guardian numbers are converted to +254 E.164 format. The import is all-or-nothing if a row is invalid or an admission number already exists.
           </p>
-        </section>
+        </section>}
       </div>
 
       <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -404,7 +412,7 @@ export default function StudentsPage() {
         )}
       </section>
 
-      {learnerModalOpen && (
+      {canManage && learnerModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"
           onMouseDown={(event) => {
@@ -462,6 +470,14 @@ export default function StudentsPage() {
               <label className="text-sm font-medium text-slate-700">
                 Guardian phone <span className="font-normal text-slate-400">(optional)</span>
                 <input className={fieldClass} type="tel" placeholder="0712345678 or +254712345678" value={learnerForm.guardian_phone} onChange={(event) => setLearnerForm((current) => ({ ...current, guardian_phone: event.target.value }))} />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Student portal email <span className="font-normal text-slate-400">(optional)</span>
+                <input className={fieldClass} type="email" value={learnerForm.student_email} onChange={(event) => setLearnerForm((current) => ({ ...current, student_email: event.target.value }))} />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Student portal phone <span className="font-normal text-slate-400">(optional)</span>
+                <input className={fieldClass} type="tel" placeholder="0712345678 or +254712345678" value={learnerForm.student_phone} onChange={(event) => setLearnerForm((current) => ({ ...current, student_phone: event.target.value }))} />
               </label>
               <div className="mt-2 flex justify-end gap-3 sm:col-span-2">
                 <button type="button" onClick={() => setLearnerModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">

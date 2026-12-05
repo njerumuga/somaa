@@ -79,6 +79,7 @@ export type StaffRole =
   | 'principal'
   | 'bursar'
   | 'teacher'
+  | 'staff'
   | 'nurse'
   | 'librarian'
   | 'gate'

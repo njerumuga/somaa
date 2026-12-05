@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { normalizeKenyanPhone } from '@somaa/shared';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 import { normalizeLearnerRow } from '../../../../lib/learner-import';
@@ -21,12 +22,14 @@ const learnerSchema = z.object({
   boarding_status: z.string().min(1),
   guardian_name: z.string().trim().max(120).optional().default(''),
   guardian_phone: z.string().trim().max(40).optional().default(''),
+  student_email: z.string().trim().email().or(z.literal('')).optional().default(''),
+  student_phone: z.string().trim().max(40).optional().default(''),
 });
 
 const createSchema = z.discriminatedUnion('type', [streamSchema, learnerSchema]);
 
 export async function GET() {
-  const staff = await getStaffContext(['admin', 'principal']);
+  const staff = await getStaffContext(['admin', 'principal', 'teacher']);
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -57,7 +60,11 @@ export async function GET() {
     return NextResponse.json({ error: 'Could not load students and streams.' }, { status: 500 });
   }
 
-  return NextResponse.json({ streams: streamsResult.data, learners: learnersResult.data });
+  return NextResponse.json({
+    streams: streamsResult.data,
+    learners: learnersResult.data,
+    role: staff.role,
+  });
 }
 
 export async function POST(request: Request) {
@@ -79,6 +86,13 @@ export async function POST(request: Request) {
       { error: parsed.error.issues[0]?.message ?? 'Please check the form and try again.' },
       { status: 400 },
     );
+  }
+
+  const studentPhone = parsed.data.type === 'learner' && parsed.data.student_phone
+    ? normalizeKenyanPhone(parsed.data.student_phone)
+    : '';
+  if (parsed.data.type === 'learner' && parsed.data.student_phone && !studentPhone) {
+    return NextResponse.json({ error: 'Enter a valid Kenyan student portal phone number.' }, { status: 400 });
   }
 
   const supabase = createSupabaseAdminClient();
@@ -134,6 +148,32 @@ export async function POST(request: Request) {
       { error: 'Could not add learner. Check the admission number and selected stream.' },
       { status: 400 },
     );
+  }
+
+  if (parsed.data.student_email || studentPhone) {
+    const admissionNumber = parsed.data.admission_number.trim().toUpperCase();
+    const { data: createdLearner, error: learnerLookupError } = await supabase
+      .from('learners')
+      .select('id')
+      .eq('school_id', staff.schoolId)
+      .eq('admission_number', admissionNumber)
+      .single();
+    if (learnerLookupError || !createdLearner) {
+      console.error('Student portal contact learner lookup failed:', learnerLookupError?.message);
+      return NextResponse.json({ error: 'Learner was created but portal contact details could not be saved.' }, { status: 500 });
+    }
+    const { error: contactError } = await supabase
+      .from('learners')
+      .update({
+        student_email: parsed.data.student_email || null,
+        student_phone: studentPhone || null,
+      })
+      .eq('school_id', staff.schoolId)
+      .eq('id', createdLearner.id);
+    if (contactError) {
+      console.error('Student portal contact save failed:', contactError.message);
+      return NextResponse.json({ error: 'Learner was created but portal contact details could not be saved.' }, { status: 500 });
+    }
   }
 
   return NextResponse.json({ created: data }, { status: 201 });

@@ -30,7 +30,7 @@ async function verifyActiveAdmin(schoolId: string, userId: string) {
     .select('id')
     .eq('id', userId)
     .eq('school_id', schoolId)
-    .eq('role', 'admin')
+    .in('role', ['admin', 'principal'])
     .eq('is_active', true)
     .maybeSingle();
 
@@ -39,14 +39,14 @@ async function verifyActiveAdmin(schoolId: string, userId: string) {
     return NextResponse.json({ error: 'Could not verify school administrator access.' }, { status: 500 });
   }
   if (!data) {
-    return NextResponse.json({ error: 'An active school administrator account is required.' }, { status: 403 });
+    return NextResponse.json({ error: 'An active school administrator or principal account is required.' }, { status: 403 });
   }
   return null;
 }
 
 export async function GET() {
   try {
-    const admin = await getStaffContext(['admin']);
+    const admin = await getStaffContext(['admin', 'principal']);
     if (admin.authorized === false) {
       return NextResponse.json({ error: admin.message }, { status: admin.status });
     }
@@ -100,7 +100,7 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const admin = await getStaffContext(['admin']);
+    const admin = await getStaffContext(['admin', 'principal']);
     if (admin.authorized === false) {
       return NextResponse.json({ error: admin.message }, { status: admin.status });
     }

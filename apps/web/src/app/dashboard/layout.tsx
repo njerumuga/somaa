@@ -11,6 +11,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     'principal',
     'bursar',
     'teacher',
+    'staff',
     'nurse',
     'librarian',
     'gate',

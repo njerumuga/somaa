@@ -25,20 +25,21 @@ import { createBrowserSupabaseClient } from '../../../lib/supabase-browser';
 
 const navigation = [
   { href: '/dashboard', label: 'Overview', icon: ChartNoAxesCombined, roles: [] as StaffRole[] },
-  { href: '/dashboard/billing', label: 'Subscription & Billing', icon: CreditCard, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
-  { href: '/dashboard/website', label: 'Website Builder', icon: Globe, roles: ['admin'] as StaffRole[] },
-  { href: '/dashboard/students', label: 'Students & Streams', icon: Users, roles: ['admin', 'principal'] as StaffRole[] },
-  { href: '/dashboard/admissions', label: 'Admissions', icon: ClipboardList, roles: ['admin', 'principal'] as StaffRole[] },
+  { href: '/dashboard/billing', label: 'Subscription & Billing', icon: CreditCard, roles: ['admin', 'principal'] as StaffRole[] },
+  { href: '/dashboard/website', label: 'Website Builder', icon: Globe, roles: ['admin', 'principal'] as StaffRole[] },
+  { href: '/dashboard/students', label: 'Students & Streams', icon: Users, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
+  { href: '/dashboard/admissions', label: 'Admissions', icon: ClipboardList, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
   { href: '/dashboard/exams', label: 'Exams & CBC', icon: BookOpenCheck, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
   { href: '/dashboard/attendance', label: 'Attendance', icon: CalendarDays, roles: ['admin', 'principal', 'teacher'] as StaffRole[] },
   { href: '/dashboard/welfare', label: 'Sickbay & Library', icon: Stethoscope, roles: ['admin', 'principal', 'nurse', 'librarian'] as StaffRole[] },
   { href: '/dashboard/fees', label: 'Fee Ledger', icon: Wallet, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
-  { href: '/dashboard/fees/suspense', label: 'M-Pesa Suspense', icon: Wallet, roles: ['admin', 'bursar'] as StaffRole[] },
-  { href: '/dashboard/settings', label: 'Gateway Settings', icon: Settings, roles: ['admin', 'bursar'] as StaffRole[] },
+  { href: '/dashboard/fees/suspense', label: 'M-Pesa Suspense', icon: Wallet, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
+  { href: '/dashboard/settings', label: 'Gateway Settings', icon: Settings, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
   { href: '/dashboard/transport', label: 'Live Transport', icon: BusFront, roles: ['admin', 'principal', 'driver'] as StaffRole[] },
   { href: '/dashboard/gate', label: 'Gate Pickups', icon: ShieldCheck, roles: ['admin', 'principal', 'gate'] as StaffRole[] },
   { href: '/dashboard/payroll', label: 'Payroll', icon: Banknote, roles: ['admin', 'principal', 'bursar'] as StaffRole[] },
   { href: '/dashboard/group', label: 'Campus Group', icon: Building2, roles: ['admin', 'principal'] as StaffRole[] },
+  { href: '/dashboard/staff', label: 'Staff & Roles', icon: Users, roles: ['admin', 'principal'] as StaffRole[] },
 ];
 
 export function DashboardSidebar({ schoolName, role }: { schoolName: string; role: StaffRole }) {
@@ -76,7 +77,16 @@ export function DashboardSidebar({ schoolName, role }: { schoolName: string; rol
       </div>
 
       <nav aria-label="Dashboard" className="flex gap-1 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:overflow-visible">
-        {navigation.filter(({ roles }) => roles.length === 0 || roles.includes(role)).map(({ href, label, icon: Icon }) => {
+        {navigation.filter(({ roles }) => roles.length === 0 || roles.includes(role)).filter(({ href }) => {
+          if (role === 'teacher') {
+            return ['/dashboard', '/dashboard/students', '/dashboard/attendance', '/dashboard/exams'].includes(href);
+          }
+          if (role === 'bursar') {
+            return ['/dashboard', '/dashboard/admissions', '/dashboard/fees', '/dashboard/fees/suspense', '/dashboard/payroll'].includes(href);
+          }
+          if (role === 'staff') return href === '/dashboard';
+          return true;
+        }).map(({ href, label, icon: Icon }) => {
           const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
           return (
             <Link

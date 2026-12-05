@@ -26,6 +26,9 @@ import {
 } from '../../../lib/website-schema';
 import { PublicFeePaymentWidget } from './public-fee-payment-widget';
 
+const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke';
+const portalLoginHref = rootDomain === 'localhost' ? '/login' : `https://${rootDomain}/login`;
+
 interface PublicSchool {
   id: string;
   name: string;
@@ -149,7 +152,7 @@ export function PublicSchoolSite({ school }: { school: PublicSchool }) {
             <a href="#admissions" className="font-bold text-amber-300 hover:text-amber-200">
               {config.admissions_open ? 'Admissions Open · Apply Online' : 'Admissions information'}
             </a>
-            <a href="/login" className="border-l border-white/20 pl-4 font-semibold text-white/90 hover:text-white">Staff / Parent Portal</a>
+            <a href={portalLoginHref} className="border-l border-white/20 pl-4 font-semibold text-white/90 hover:text-white">Staff / Parent Portal</a>
           </div>
         </div>
       </div>
@@ -392,7 +395,7 @@ export function PublicSchoolSite({ school }: { school: PublicSchool }) {
               const href = safeHttpsUrl(value);
               return href ? <a key={label} href={href} target="_blank" rel="noreferrer" className="hover:text-white">{label}</a> : null;
             })}
-            <a href="/login" className="hover:text-white">Portal login</a>
+            <a href={portalLoginHref} className="hover:text-white">Portal login</a>
           </div>
         </div>
         <div className="mx-auto mt-7 max-w-7xl border-t border-white/10 pt-5 text-xs text-white/45">
