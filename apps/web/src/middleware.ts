@@ -54,7 +54,13 @@ export async function middleware(req: NextRequest) {
         pathname === '/dashboard' ||
         pathname === '/dashboard/' ||
         (role === 'teacher' &&
-          ['/dashboard/students', '/dashboard/attendance', '/dashboard/exams'].some(
+          [
+            '/dashboard/students',
+            '/dashboard/attendance',
+            '/dashboard/exams',
+            '/dashboard/lesson-plans',
+            '/dashboard/assessments',
+          ].some(
             (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
           )) ||
         (role === 'bursar' &&
@@ -63,9 +69,15 @@ export async function middleware(req: NextRequest) {
           ));
       const allowedApi =
         (role === 'teacher' &&
-          ['/api/dashboard/attendance', '/api/dashboard/exams'].some(
+          [
+            '/api/dashboard/attendance',
+            '/api/dashboard/exams',
+            '/api/dashboard/students',
+            '/api/dashboard/lesson-plans',
+            '/api/dashboard/assessments',
+          ].some(
             (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-          ) || pathname === '/api/dashboard/students') ||
+          )) ||
         (role === 'bursar' &&
           ['/api/dashboard/admissions', '/api/dashboard/fees', '/api/dashboard/payroll'].some(
             (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
