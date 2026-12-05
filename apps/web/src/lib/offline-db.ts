@@ -69,11 +69,11 @@ class SomaaOfflineDB extends Dexie {
 
   constructor() {
     super('SomaaOfflineDB');
-    this.version(1).stores({
+    this.version(2).stores({
       offline_attendance:
         'id, school_id, learner_id, date, sync_status, client_updated_at, &[school_id+learner_id+date], &[school_id+sync_status]',
       offline_assessments:
-        'id, school_id, term_id, stream_id, learner_id, subject_code, sync_status, client_updated_at, &[school_id+term_id+stream_id], &[school_id+term_id+learner_id+subject_code], &[school_id+sync_status]',
+        'id, school_id, term_id, stream_id, learner_id, subject_code, sync_status, client_updated_at, [school_id+term_id+stream_id], &[school_id+term_id+learner_id+subject_code], &[school_id+sync_status]',
       classroom_rosters: 'id, school_id, stream_id',
       classroom_contexts: 'id, school_id',
     });
@@ -81,6 +81,17 @@ class SomaaOfflineDB extends Dexie {
 }
 
 export const somaaOfflineDb = new SomaaOfflineDB();
+
+function assessmentRecordId(
+  schoolId: string,
+  termId: string,
+  learnerId: string,
+  subjectCode: string,
+): string {
+  return [schoolId, termId, learnerId, subjectCode]
+    .map((part) => encodeURIComponent(part))
+    .join(':');
+}
 
 export async function cacheClassroomContext(input: Omit<CachedClassroomContext, 'id' | 'refreshed_at'>) {
   await somaaOfflineDb.classroom_contexts.put({
@@ -125,7 +136,12 @@ export async function cacheAssessmentMarks(input: {
       .first();
     if (current?.sync_status === 'pending') continue;
     rows.push({
-      id: current?.id ?? crypto.randomUUID(),
+      id: current?.id ?? assessmentRecordId(
+        input.schoolId,
+        input.termId,
+        mark.learner_id,
+        input.subjectCode,
+      ),
       school_id: input.schoolId,
       term_id: input.termId,
       stream_id: input.streamId,
@@ -183,7 +199,12 @@ export async function saveAssessmentsOffline(
       .first();
     rows.push({
       ...mark,
-      id: current?.id ?? crypto.randomUUID(),
+      id: current?.id ?? assessmentRecordId(
+        mark.school_id,
+        mark.term_id,
+        mark.learner_id,
+        mark.subject_code,
+      ),
       sync_status: 'pending',
       client_updated_at: now,
     });
