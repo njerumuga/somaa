@@ -7,7 +7,7 @@ export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get('token_hash');
   const type = request.nextUrl.searchParams.get('type');
   if (!tokenHash || !type || !otpTypes.has(type)) {
-    return NextResponse.redirect(new URL('/login?invite=invalid', request.url));
+    return NextResponse.redirect(new URL('/auth/set-password#error=otp_expired', request.url));
   }
 
   const supabase = await createServerSupabaseClient();
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   });
   if (error) {
     console.error('Auth email confirmation failed:', error.message);
-    return NextResponse.redirect(new URL('/login?invite=invalid', request.url));
+    return NextResponse.redirect(new URL('/auth/set-password#error=otp_expired', request.url));
   }
-  return NextResponse.redirect(new URL('/login?invite=1', request.url));
+  return NextResponse.redirect(new URL('/auth/set-password', request.url));
 }

@@ -10,6 +10,7 @@ interface StaffMember {
   phone: string;
   role: 'admin' | 'principal' | 'teacher' | 'bursar' | 'staff' | 'nurse' | 'librarian' | 'gate' | 'driver';
   is_active: boolean;
+  pendingInvite: boolean;
 }
 
 interface SchoolNotice {
@@ -110,6 +111,22 @@ export default function StaffPage() {
     }
   }
 
+  async function resendInvite(member: StaffMember) {
+    setBusyId(member.id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/dashboard/staff/${member.id}/resend`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not resend this invitation.');
+      setNotice(`A fresh password setup link was sent to ${member.email}.`);
+    } catch (resendError: unknown) {
+      setError(resendError instanceof Error ? resendError.message : 'Could not resend this invitation.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   async function createNotice(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -186,7 +203,7 @@ export default function StaffPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <tr><th className="px-5 py-3">Staff member</th><th className="px-5 py-3">Phone</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th></tr>
+                <tr><th className="px-5 py-3">Staff member</th><th className="px-5 py-3">Phone</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Invite</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {members.map((member) => (
@@ -219,6 +236,18 @@ export default function StaffPage() {
                       >
                         {busyId === member.id ? 'Saving…' : member.is_active ? 'Active' : 'Inactive'}
                       </button>
+                    </td>
+                    <td className="px-5 py-4">
+                      {member.pendingInvite ? (
+                        <button
+                          type="button"
+                          disabled={busyId === member.id}
+                          onClick={() => void resendInvite(member)}
+                          className="rounded-lg border border-[#065F46] px-3 py-1.5 text-xs font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-60"
+                        >
+                          {busyId === member.id ? 'Sending…' : 'Resend invite'}
+                        </button>
+                      ) : <span className="text-xs text-slate-400">—</span>}
                     </td>
                   </tr>
                 ))}

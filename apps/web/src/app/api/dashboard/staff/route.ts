@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 
+function getSetPasswordRedirectUrl(): string {
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://somaa.sokohubonline.co.ke')
+    .replace(/\/+$/, '');
+  return `${siteUrl}/auth/set-password`;
+}
+
 const createSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
@@ -22,7 +28,8 @@ export async function GET() {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
 
-  const { data, error } = await createSupabaseAdminClient()
+  const supabase = createSupabaseAdminClient();
+  const { data, error } = await supabase
     .from('staff_profiles')
     .select('id, full_name, email, phone, role, is_active, created_at')
     .eq('school_id', staff.schoolId)
@@ -31,7 +38,25 @@ export async function GET() {
     console.error('Staff directory load failed:', error.message);
     return NextResponse.json({ error: 'Could not load school staff.' }, { status: 500 });
   }
-  return NextResponse.json({ staff: data });
+
+  const staffWithInviteStatus = await Promise.all(data.map(async (member) => {
+    const { data: authResult, error: authError } = await supabase.auth.admin.getUserById(member.id);
+    if (authError || !authResult.user) {
+      console.error('Staff invite status lookup failed:', authError?.message ?? 'Auth user not found.');
+      throw new Error('Could not verify school staff invite status.');
+    }
+    return {
+      ...member,
+      pendingInvite: Boolean(authResult.user.invited_at && !authResult.user.email_confirmed_at),
+    };
+  })).catch((statusError: unknown) => {
+    console.error('Staff invite status load failed:', statusError instanceof Error ? statusError.message : 'unknown error');
+    return null;
+  });
+  if (!staffWithInviteStatus) {
+    return NextResponse.json({ error: 'Could not verify school staff invite status.' }, { status: 500 });
+  }
+  return NextResponse.json({ staff: staffWithInviteStatus });
 }
 
 export async function POST(request: Request) {
@@ -56,7 +81,7 @@ export async function POST(request: Request) {
     parsed.data.email,
     {
       data: { full_name: parsed.data.fullName, phone: parsed.data.phone },
-      redirectTo: `${new URL(request.url).origin}/auth/confirm`,
+      redirectTo: getSetPasswordRedirectUrl(),
     },
   );
   if (inviteError || !invited.user) {
