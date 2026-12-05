@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import type { StaffRole } from '@somaa/shared';
+import { normalizeKenyanPhone, type StaffRole } from '@somaa/shared';
 import { createBrowserSupabaseClient } from '../../lib/supabase-browser';
+import { parentPhoneAlias } from '../../lib/kenyan-phone';
 
 const staffRoles: StaffRole[] = [
   'admin',
@@ -21,9 +22,15 @@ const staffRoles: StaffRole[] = [
 
 export default function LoginPage() {
   const router = useRouter();
+  const [loginTab, setLoginTab] = useState<'parent' | 'staff'>('parent');
+  const [parentActivation, setParentActivation] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [phone, setPhone] = useState('');
+  const [admissionNumber, setAdmissionNumber] = useState('');
+  const [parentPassword, setParentPassword] = useState('');
+  const [parentPasswordConfirm, setParentPasswordConfirm] = useState('');
   const [inviteMode, setInviteMode] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [resetSent, setResetSent] = useState(false);
@@ -33,7 +40,10 @@ export default function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.slice(1));
-    if (params.get('invite') === '1') setInviteMode(true);
+    if (params.get('invite') === '1') {
+      setInviteMode(true);
+      setLoginTab('staff');
+    }
     if (params.get('invite') === 'invalid') setError('This invitation link is invalid or has expired. Ask your school administrator to send another.');
     const authError = hashParams.get('error_code') || hashParams.get('error');
     if (authError) {
@@ -93,8 +103,91 @@ export default function LoginPage() {
         setError(loginError?.message ?? 'Could not sign in.');
         return;
       }
-
       await routeAccount(data.user);
+    } catch {
+      setError('Could not reach Somaa. Check your connection and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function finishParentSignIn(e164Phone: string, passwordValue: string) {
+    const supabase = createBrowserSupabaseClient();
+    const { data, error: loginError } = await supabase.auth.signInWithPassword({
+      email: parentPhoneAlias(e164Phone),
+      password: passwordValue,
+    });
+    if (loginError || !data.user) {
+      setError('Phone number or password is incorrect.');
+      return;
+    }
+
+    const { data: linkedRoles, error: linkingError } = await supabase.rpc('link_portal_user');
+    if (linkingError) {
+      await supabase.auth.signOut();
+      setError('Could not verify parent portal access. Please try again.');
+      return;
+    }
+    if (!Array.isArray(linkedRoles) || !linkedRoles.includes('parent')) {
+      await supabase.auth.signOut();
+      setError('This phone number is not linked to an active learner. Activate parent access using the learner’s admission number.');
+      return;
+    }
+
+    router.replace('/portal/parent');
+    router.refresh();
+  }
+
+  async function submitParentLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    try {
+      const e164Phone = normalizeKenyanPhone(phone);
+      if (!e164Phone) {
+        setError('Enter a valid Kenyan mobile number, such as 0712 345 678.');
+        return;
+      }
+      await finishParentSignIn(e164Phone, parentPassword);
+    } catch {
+      setError('Could not reach Somaa. Check your connection and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function activateParent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    if (parentPassword.length < 6) {
+      setError('Choose a password or PIN with at least 6 characters.');
+      setSubmitting(false);
+      return;
+    }
+    if (parentPassword !== parentPasswordConfirm) {
+      setError('The passwords or PINs do not match.');
+      setSubmitting(false);
+      return;
+    }
+
+    try {
+      const e164Phone = normalizeKenyanPhone(phone);
+      if (!e164Phone) {
+        setError('Enter a valid Kenyan mobile number, such as 0712 345 678.');
+        return;
+      }
+      const response = await fetch('/api/auth/parent-activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, admission_number: admissionNumber, password: parentPassword }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setError(result.error || 'Could not activate parent access.');
+        return;
+      }
+      await finishParentSignIn(e164Phone, parentPassword);
     } catch {
       setError('Could not reach Somaa. Check your connection and try again.');
     } finally {
@@ -162,78 +255,185 @@ export default function LoginPage() {
         <Link href="/" className="text-xl font-extrabold tracking-tight text-[#0F172A]">
           Somaa<span className="text-[#065F46]">.co.ke</span>
         </Link>
-        <h1 className="mt-8 text-2xl font-bold text-[#0F172A]">{inviteMode ? 'Set your password' : resetMode ? 'Reset your password' : 'Welcome back'}</h1>
-        <p className="mt-2 text-sm text-slate-600">{inviteMode ? 'Choose a password to activate your school account.' : resetMode ? 'We’ll email you a secure link to set a new password.' : 'Sign in to your school workspace or learner portal.'}</p>
-
-        <form className="mt-7 space-y-5" onSubmit={inviteMode ? setInvitePassword : resetMode ? sendPasswordReset : submit}>
-          {(!inviteMode || resetMode) && <label className="block text-sm font-medium text-slate-700">
-            Email
-            <input
-              className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>}
-          {!resetMode && <label className="block text-sm font-medium text-slate-700">
-            {inviteMode ? 'New password' : 'Password'}
-            <input
-              className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-              type="password"
-              autoComplete={inviteMode ? 'new-password' : 'current-password'}
-              minLength={inviteMode ? 8 : undefined}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>}
-          {inviteMode && !resetMode && <label className="block text-sm font-medium text-slate-700">
-            Confirm password
-            <input
-              className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              required
-              value={passwordConfirm}
-              onChange={(event) => setPasswordConfirm(event.target.value)}
-            />
-          </label>}
-          {error && (
-            <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-          {resetSent && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">If an account exists for this email, a password reset link has been sent.</p>}
+        <div className="mt-7 grid grid-cols-2 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Choose login type">
           <button
-            className="w-full rounded-lg bg-[#065F46] px-5 py-3 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-            type="submit"
-            disabled={submitting}
+            type="button"
+            role="tab"
+            aria-selected={loginTab === 'parent'}
+            onClick={() => {
+              setLoginTab('parent');
+              setResetMode(false);
+              setResetSent(false);
+              setError('');
+            }}
+            className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${loginTab === 'parent' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            {submitting ? (resetMode ? 'Sending…' : inviteMode ? 'Saving…' : 'Signing in…') : resetMode ? 'Send reset link' : inviteMode ? 'Set password' : 'Sign in'}
+            Parent Login (Phone)
           </button>
-        </form>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={loginTab === 'staff'}
+            onClick={() => {
+              setLoginTab('staff');
+              setResetMode(false);
+              setResetSent(false);
+              setError('');
+            }}
+            className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${loginTab === 'staff' ? 'bg-white text-[#065F46] shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            Staff (Email)
+          </button>
+        </div>
 
-        {!inviteMode && <button
-          type="button"
-          className="mt-5 w-full text-center text-sm font-semibold text-[#065F46] hover:underline"
-          onClick={() => {
-            setResetMode((current) => !current);
-            setResetSent(false);
-            setError('');
-          }}
-        >
-          {resetMode ? 'Back to sign in' : 'Forgot / Set Password'}
-        </button>}
+        {error && (
+          <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </p>
+        )}
 
-        {!inviteMode && <p className="mt-6 text-center text-sm text-slate-600">
-          Need a workspace?{' '}
-          <Link className="font-semibold text-[#065F46] hover:underline" href="/onboarding">
-            Register your school
-          </Link>
-        </p>}
+        {loginTab === 'parent' ? (
+          <section role="tabpanel">
+            <h1 className="mt-6 text-2xl font-bold text-[#0F172A]">{parentActivation ? 'Activate Parent Access' : 'Parent Portal Login'}</h1>
+            <p className="mt-2 text-sm text-slate-600">{parentActivation ? 'Verify your child’s admission details and create a password or PIN.' : 'Sign in using the phone number registered with your child’s school.'}</p>
+            <form className="mt-5 space-y-5" onSubmit={parentActivation ? activateParent : submitParentLogin}>
+              <label className="block text-sm font-medium text-slate-700">
+                Phone Number
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="07XX XXX XXX"
+                  required
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                />
+              </label>
+              {parentActivation && <label className="block text-sm font-medium text-slate-700">
+                Child’s Admission Number
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  autoComplete="off"
+                  placeholder="e.g. 001/26"
+                  required
+                  value={admissionNumber}
+                  onChange={(event) => setAdmissionNumber(event.target.value)}
+                />
+              </label>}
+              <label className="block text-sm font-medium text-slate-700">
+                {parentActivation ? 'Create Password / PIN' : 'Password / PIN'}
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  type="password"
+                  autoComplete={parentActivation ? 'new-password' : 'current-password'}
+                  minLength={parentActivation ? 6 : undefined}
+                  required
+                  value={parentPassword}
+                  onChange={(event) => setParentPassword(event.target.value)}
+                />
+              </label>
+              {parentActivation && <label className="block text-sm font-medium text-slate-700">
+                Confirm Password / PIN
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={6}
+                  required
+                  value={parentPasswordConfirm}
+                  onChange={(event) => setParentPasswordConfirm(event.target.value)}
+                />
+              </label>}
+              <button
+                className="w-full rounded-lg bg-[#065F46] px-5 py-3 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                type="submit"
+                disabled={submitting}
+              >
+                {submitting ? 'Please wait…' : parentActivation ? 'Activate and continue' : 'Sign in'}
+              </button>
+            </form>
+            <button
+              type="button"
+              className="mt-5 w-full text-center text-sm font-semibold text-[#065F46] hover:underline"
+              onClick={() => {
+                setParentActivation((current) => !current);
+                setError('');
+              }}
+            >
+              {parentActivation ? 'Back to Parent Login' : 'First time? Activate with Child’s Admission No.'}
+            </button>
+          </section>
+        ) : (
+          <section role="tabpanel">
+            <h1 className="mt-6 text-2xl font-bold text-[#0F172A]">{inviteMode ? 'Set your password' : resetMode ? 'Reset your password' : 'Staff & Admin Login'}</h1>
+            <p className="mt-2 text-sm text-slate-600">{inviteMode ? 'Choose a password to activate your school account.' : resetMode ? 'We’ll email you a secure link to set a new password.' : 'Sign in to your school workspace using your staff email.'}</p>
+            <form className="mt-5 space-y-5" onSubmit={inviteMode ? setInvitePassword : resetMode ? sendPasswordReset : submit}>
+              {(!inviteMode || resetMode) && <label className="block text-sm font-medium text-slate-700">
+                Email
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </label>}
+              {!resetMode && <label className="block text-sm font-medium text-slate-700">
+                {inviteMode ? 'New password' : 'Password'}
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  type="password"
+                  autoComplete={inviteMode ? 'new-password' : 'current-password'}
+                  minLength={inviteMode ? 8 : undefined}
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>}
+              {inviteMode && !resetMode && <label className="block text-sm font-medium text-slate-700">
+                Confirm password
+                <input
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  value={passwordConfirm}
+                  onChange={(event) => setPasswordConfirm(event.target.value)}
+                />
+              </label>}
+              {resetSent && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">If an account exists for this email, a password reset link has been sent.</p>}
+              <button
+                className="w-full rounded-lg bg-[#065F46] px-5 py-3 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                type="submit"
+                disabled={submitting}
+              >
+                {submitting ? (resetMode ? 'Sending…' : inviteMode ? 'Saving…' : 'Signing in…') : resetMode ? 'Send reset link' : inviteMode ? 'Set password' : 'Sign in'}
+              </button>
+            </form>
+
+            {!inviteMode && <button
+              type="button"
+              className="mt-5 w-full text-center text-sm font-semibold text-[#065F46] hover:underline"
+              onClick={() => {
+                setResetMode((current) => !current);
+                setResetSent(false);
+                setError('');
+              }}
+            >
+              {resetMode ? 'Back to sign in' : 'Forgot / Set Password'}
+            </button>}
+
+            {!inviteMode && <p className="mt-6 text-center text-sm text-slate-600">
+              Need a workspace?{' '}
+              <Link className="font-semibold text-[#065F46] hover:underline" href="/onboarding">
+                Register your school
+              </Link>
+            </p>}
+          </section>
+        )}
       </section>
     </main>
   );

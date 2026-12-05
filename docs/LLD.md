@@ -302,6 +302,14 @@ phone matches the guardian contact or the learner's `student_email` /
 `student_phone`. The `link_portal_user()` RPC performs this linking without
 accepting a client-supplied learner or user ID.
 
+Parent phone login does not send SMS. `/api/auth/parent-activate` validates the
+registered guardian phone against a case-insensitive learner admission number,
+then creates or updates the confirmed Auth account using the deterministic
+`254...@phone.somaa.local` alias and chosen password/PIN. Kenyan mobile numbers
+are normalized to `+2547...` or `+2541...` in the application and by the
+database `normalize_ke_phone()` function before guardian matching; activation
+links all learners registered to that guardian phone.
+
 The parent portal reads only linked learners' fee invoices/payments,
 assessments, and attendance. A parent pickup-code request sends a short-lived
 one-time code to the registered guardian phone; the portal does not expose the
