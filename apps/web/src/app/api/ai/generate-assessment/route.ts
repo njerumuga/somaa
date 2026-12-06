@@ -153,6 +153,51 @@ function sanitizeProviderReason(reason: string, apiKeys: string[]): string {
   return sanitized.slice(0, 240) || 'The provider returned no reason.';
 }
 
+async function resolveGroqModel(apiKey: string): Promise<string> {
+  try {
+    const response = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return 'llama-3.1-8b-instant';
+    const parsed = await response.json() as { data?: Array<{ id?: string; active?: boolean }> };
+    const preferredOrder = [
+      'openai/gpt-oss-120b',
+      'llama-3.3-70b-versatile',
+      'qwen/qwen3-32b',
+      'llama-3.1-8b-instant',
+      'openai/gpt-oss-20b',
+    ];
+    const available = (parsed.data ?? [])
+      .filter((item): item is { id: string; active?: boolean } =>
+        Boolean(item.id)
+        && item.active !== false
+        && !item.id!.includes('whisper')
+        && !item.id!.includes('guard')
+        && !item.id!.includes('tts')
+        && !item.id!.includes('safeguard'),
+      )
+      .map((item) => item.id);
+
+    for (const candidate of preferredOrder) {
+      if (available.includes(candidate)) return candidate;
+    }
+    return available[0] ?? 'llama-3.1-8b-instant';
+  } catch {
+    return 'llama-3.1-8b-instant';
+  }
+}
+
+async function generateWithGroq(prompt: string, apiKey: string): Promise<string> {
+  const model = await resolveGroqModel(apiKey);
+  return generateWithOpenAiCompatible(
+    prompt,
+    apiKey,
+    'https://api.groq.com/openai/v1/chat/completions',
+    model,
+  );
+}
+
 async function generateWithOpenAiCompatible(
   prompt: string,
   apiKey: string,
@@ -278,14 +323,9 @@ export async function POST(request: Request) {
     ...(groqKey ? [{
       name: 'Groq',
       apiKey: groqKey,
-      generate: (prompt: string) => generateWithOpenAiCompatible(
-        prompt,
-        groqKey,
-        'https://api.groq.com/openai/v1/chat/completions',
-        'llama-3.3-70b-versatile',
-      ),
+      generate: (prompt: string) => generateWithGroq(prompt, groqKey),
     }] : []),
-    ...(geminiKey ? ['gemini-3.8-flash', 'gemini-3-flash-preview'].map((model) => ({
+    ...(geminiKey ? ['gemini-2.5-flash', 'gemini-2.0-flash'].map((model) => ({
       name: `Gemini (${model})`,
       apiKey: geminiKey,
       generate: (prompt: string) => generateWithGemini(prompt, geminiKey, model),
