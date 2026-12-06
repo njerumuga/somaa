@@ -144,12 +144,12 @@ export async function GET(request: Request) {
     invoiceIds.length > 0
       ? await Promise.all([
           supabase
-          .from('fee_payments')
-          .select('id, invoice_id, trans_id, payment_channel, amount, payer_name, paid_at')
-          .eq('school_id', staff.schoolId)
-          .in('invoice_id', invoiceIds)
-          .order('paid_at', { ascending: false })
-          .range(0, 9999),
+            .from('fee_payments')
+            .select('id, invoice_id, trans_id, payment_channel, amount, payer_name, paid_at, voided_at, void_reason')
+            .eq('school_id', staff.schoolId)
+            .in('invoice_id', invoiceIds)
+            .order('paid_at', { ascending: false })
+            .range(0, 9999),
           supabase
             .from('fee_credit_rollovers')
             .select('id, source_invoice_id, target_invoice_id, amount, created_at')

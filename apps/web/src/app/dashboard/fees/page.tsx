@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, FileText, LoaderCircle, Plus, Printer, ReceiptText, RefreshCw, X } from 'lucide-react';
+import { Ban, Download, FileText, LoaderCircle, Plus, Printer, ReceiptText, RefreshCw, X } from 'lucide-react';
 import { Send } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -54,6 +54,8 @@ interface Payment {
   amount: number | string;
   payer_name: string | null;
   paid_at: string;
+  voided_at: string | null;
+  void_reason: string | null;
 }
 
 interface CreditRollover {
@@ -118,6 +120,7 @@ export default function FeesPage() {
   const [reportBalanceStatus, setReportBalanceStatus] = useState<'all' | 'arrears' | 'cleared'>('all');
   const [selectedStatementIds, setSelectedStatementIds] = useState<string[]>([]);
   const [printStatementIds, setPrintStatementIds] = useState<string[]>([]);
+  const [printPayment, setPrintPayment] = useState<Payment | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<ReceiptInvoice | null>(null);
   const [stkInvoice, setStkInvoice] = useState<Invoice | null>(null);
   const [stkPhone, setStkPhone] = useState('');
@@ -125,6 +128,9 @@ export default function FeesPage() {
   const [receiptMethod, setReceiptMethod] = useState<'cash' | 'bank' | 'mpesa_c2b'>('cash');
   const [receiptReference, setReceiptReference] = useState('');
   const [payerName, setPayerName] = useState('');
+  const [voidingPayment, setVoidingPayment] = useState<Payment | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [savingVoid, setSavingVoid] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const requestId = useRef(0);
@@ -159,7 +165,10 @@ export default function FeesPage() {
   }, [loadWorkspace]);
 
   useEffect(() => {
-    const clearPrintView = () => setPrintStatementIds([]);
+    const clearPrintView = () => {
+      setPrintStatementIds([]);
+      setPrintPayment(null);
+    };
     window.addEventListener('afterprint', clearPrintView);
     return () => window.removeEventListener('afterprint', clearPrintView);
   }, []);
@@ -185,10 +194,16 @@ export default function FeesPage() {
     });
   }, [search, streamFilter, workspace?.invoices]);
 
+  const invoiceById = useMemo(
+    () => new Map((workspace?.invoices ?? []).map((invoice) => [invoice.id, invoice] as const)),
+    [workspace?.invoices],
+  );
+
   const lastPaymentByInvoice = useMemo(() => {
     const latest = new Map<string, Payment>();
     for (const payment of workspace?.payments ?? []) {
-      if (payment.invoice_id && !latest.has(payment.invoice_id)) {
+      if (payment.voided_at || !payment.invoice_id) continue;
+      if (!latest.has(payment.invoice_id)) {
         latest.set(payment.invoice_id, payment);
       }
     }
@@ -341,6 +356,37 @@ export default function FeesPage() {
     }
   }
 
+  function openVoidModal(payment: Payment) {
+    setVoidingPayment(payment);
+    setVoidReason('');
+    setError('');
+  }
+
+  async function confirmVoidPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!voidingPayment) return;
+    setSavingVoid(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/dashboard/fees/payments/${voidingPayment.id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not void this payment receipt.');
+      setVoidingPayment(null);
+      setVoidReason('');
+      setNotice(`Receipt ${voidingPayment.trans_id} voided and invoice balance restored.`);
+      await loadWorkspace(termId);
+    } catch (voidError: unknown) {
+      setError(voidError instanceof Error ? voidError.message : 'Could not void this payment receipt.');
+    } finally {
+      setSavingVoid(false);
+    }
+  }
+
   function openStkPrompt(invoice: Invoice) {
     setStkInvoice(invoice);
     setStkPhone(invoice.learner?.guardian_phone ?? '');
@@ -429,7 +475,14 @@ export default function FeesPage() {
 
   function printStatements(invoiceIds: string[]) {
     if (!invoiceIds.length) return;
+    setPrintPayment(null);
     setPrintStatementIds(invoiceIds);
+    window.setTimeout(() => window.print(), 150);
+  }
+
+  function handlePrintReceipt(payment: Payment) {
+    setPrintStatementIds([]);
+    setPrintPayment(payment);
     window.setTimeout(() => window.print(), 150);
   }
 
@@ -692,7 +745,7 @@ export default function FeesPage() {
                           </td>
                           <td className="px-4 py-3 text-right">
                             <button type="button" onClick={() => printStatements([invoice.id])} aria-label={`Print statement for ${learnerLabel(invoice.learner)}`} className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                              <Printer size={14} /> Print
+                              <Printer size={13} /> Print
                             </button>
                           </td>
                         </tr>
@@ -702,7 +755,7 @@ export default function FeesPage() {
                 </table>
               </div>
             ) : (
-              <p className="p-8 text-center text-sm text-slate-500">No fee statements match these filters.</p>
+              <p className="p-8 text-center text-sm text-slate-500">No learner statements match the current report filters.</p>
             )}
           </section>
 
@@ -712,56 +765,59 @@ export default function FeesPage() {
                 <h2 className="font-bold text-[#0F172A]">Learner invoices</h2>
                 <p className="mt-1 text-sm text-slate-500">Generate invoices for active learners using their grade and boarding status.</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Link
-                  href="/dashboard/fees/suspense"
-                  className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  href="/dashboard/mpesa-suspense"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   M-Pesa suspense
                 </Link>
                 <button
+                  type="button"
                   onClick={sendArrearsReminders}
-                  disabled={sendingReminders || !workspace.invoices.some((invoice) => Number(invoice.balance) > 0)}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[#065F46] px-3 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-50"
+                  disabled={!activeTerm || sendingReminders || !arrearsRows.length}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#065F46] px-3.5 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-50"
                 >
-                  {sendingReminders ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
-                  {sendingReminders ? 'Queuing…' : 'Send arrears SMS'}
+                  {sendingReminders ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}
+                  Send arrears SMS
                 </button>
                 <button
+                  type="button"
                   onClick={generateInvoices}
-                  disabled={!activeTerm || generating || workspace.streams.length === 0}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#D97706] px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                  disabled={!activeTerm || generating}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#D97706] px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
                 >
-                  {generating ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
-                  {generating ? 'Generating…' : 'Generate term invoices'}
+                  {generating ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+                  Generate term invoices
                 </button>
               </div>
             </div>
 
-            <div className="grid gap-3 p-5 md:grid-cols-[1fr_16rem]">
+            <div className="grid gap-3 border-b border-slate-100 p-5 sm:grid-cols-[1fr_220px]">
               <input
-                className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46]"
-                placeholder="Search learner or admission number"
+                type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                aria-label="Search fee invoices"
+                placeholder="Search learner or admission number"
+                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
               />
               <select
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46]"
                 value={streamFilter}
                 onChange={(event) => setStreamFilter(event.target.value)}
-                aria-label="Filter invoices by stream"
+                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
               >
                 <option value="">All streams</option>
                 {workspace.streams.map((stream) => (
-                  <option key={stream.id} value={stream.id}>{stream.grade_level} · {stream.stream_name}</option>
+                  <option key={stream.id} value={stream.id}>
+                    {stream.grade_level} · {stream.stream_name}
+                  </option>
                 ))}
               </select>
             </div>
 
             {invoices.length ? (
               <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <table className="min-w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Learner</th>
@@ -770,7 +826,7 @@ export default function FeesPage() {
                       <th className="px-5 py-3">Paid</th>
                       <th className="px-5 py-3">Balance</th>
                       <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
+                      <th className="px-5 py-3 text-right"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -778,24 +834,26 @@ export default function FeesPage() {
                       <tr key={invoice.id}>
                         <td className="whitespace-nowrap px-5 py-3 font-medium text-slate-800">{learnerLabel(invoice.learner)}</td>
                         <td className="whitespace-nowrap px-5 py-3 text-slate-600">
-                          {invoice.learner?.stream
-                            ? `${invoice.learner.stream.grade_level} · ${invoice.learner.stream.stream_name}`
-                            : '—'}
+                          {invoice.learner?.stream ? `${invoice.learner.stream.grade_level} · ${invoice.learner.stream.stream_name}` : '—'}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-3 text-slate-700">{formatKes(invoice.billed_amount)}</td>
-                        <td className="whitespace-nowrap px-5 py-3 text-slate-700">{formatKes(invoice.paid_amount)}</td>
+                        <td className="whitespace-nowrap px-5 py-3">{formatKes(invoice.billed_amount)}</td>
+                        <td className="whitespace-nowrap px-5 py-3">{formatKes(invoice.paid_amount)}</td>
                         <td className="whitespace-nowrap px-5 py-3 font-semibold text-slate-900">{formatKes(invoice.balance)}</td>
                         <td className="px-5 py-3">
-                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                            invoice.status === 'paid' ? 'bg-emerald-50 text-emerald-700' :
-                              invoice.status === 'overpaid' ? 'bg-blue-50 text-blue-700' :
-                                invoice.status === 'partial' ? 'bg-amber-50 text-amber-700' :
-                                  'bg-slate-100 text-slate-600'
-                          }`}>{invoice.status}</span>
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            invoice.status === 'paid' || invoice.status === 'overpaid'
+                              ? 'bg-emerald-100 text-[#065F46]'
+                              : invoice.status === 'partial'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-700'
+                          }`}>
+                            {invoice.status}
+                          </span>
                         </td>
                         <td className="whitespace-nowrap px-5 py-3 text-right">
-                          <div className="inline-flex gap-2">
+                          <div className="inline-flex items-center gap-2">
                             <button
+                              type="button"
                               onClick={() => openStkPrompt(invoice)}
                               disabled={Number(invoice.balance) <= 0}
                               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-50"
@@ -803,6 +861,7 @@ export default function FeesPage() {
                               <Send size={14} /> Send STK
                             </button>
                             <button
+                              type="button"
                               onClick={() => openReceipt(invoice)}
                               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
@@ -835,24 +894,81 @@ export default function FeesPage() {
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Reference</th>
-                      <th className="px-5 py-3">Payer</th>
+                      <th className="px-5 py-3">Learner</th>
                       <th className="px-5 py-3">Method</th>
                       <th className="px-5 py-3">Amount</th>
+                      <th className="px-5 py-3">Status</th>
                       <th className="px-5 py-3">Received</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {workspace.payments.map((payment) => (
-                      <tr key={payment.id}>
-                        <td className="px-5 py-3 font-medium text-slate-800">{payment.trans_id}</td>
-                        <td className="px-5 py-3 text-slate-600">{payment.payer_name || '—'}</td>
-                        <td className="px-5 py-3 capitalize text-slate-600">{payment.payment_channel.replace('_', ' ')}</td>
-                        <td className="px-5 py-3 text-slate-700">{formatKes(payment.amount)}</td>
-                        <td className="whitespace-nowrap px-5 py-3 text-slate-600">
-                          {new Date(payment.paid_at).toLocaleString('en-KE')}
-                        </td>
-                      </tr>
-                    ))}
+                    {workspace.payments.map((payment) => {
+                      const linkedInvoice = payment.invoice_id ? invoiceById.get(payment.invoice_id) : undefined;
+                      const isVoided = Boolean(payment.voided_at);
+                      return (
+                        <tr key={payment.id} className={isVoided ? 'bg-slate-50/70 text-slate-400' : undefined}>
+                          <td className="px-5 py-3 font-medium text-slate-800">
+                            <span className={isVoided ? 'line-through text-slate-400' : undefined}>{payment.trans_id}</span>
+                            {payment.payer_name && (
+                              <span className="block text-xs font-normal text-slate-500">Payer: {payment.payer_name}</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3 text-slate-600">
+                            {linkedInvoice?.learner ? learnerLabel(linkedInvoice.learner) : '—'}
+                          </td>
+                          <td className="px-5 py-3 capitalize text-slate-600">{payment.payment_channel.replace('_', ' ')}</td>
+                          <td className={`px-5 py-3 font-medium ${isVoided ? 'line-through text-slate-400' : 'text-slate-700'}`}>
+                            {formatKes(payment.amount)}
+                          </td>
+                          <td className="px-5 py-3">
+                            {isVoided ? (
+                              <div>
+                                <span className="inline-flex rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+                                  Voided
+                                </span>
+                                {payment.void_reason && (
+                                  <p className="mt-1 max-w-xs text-xs text-slate-500" title={payment.void_reason}>
+                                    {payment.void_reason}
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
+                                Posted
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-3 text-slate-600">
+                            {new Date(payment.paid_at).toLocaleString('en-KE')}
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-3 text-right">
+                            {isVoided ? (
+                              <span className="text-xs text-slate-400">
+                                Reversed {new Date(payment.voided_at!).toLocaleDateString('en-KE')}
+                              </span>
+                            ) : (
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintReceipt(payment)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Printer size={13} /> Print
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openVoidModal(payment)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                >
+                                  <Ban size={13} /> Void
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -908,6 +1024,80 @@ export default function FeesPage() {
         </div>
       )}
 
+      {workspace && printPayment && (() => {
+        const linkedInvoice = printPayment.invoice_id ? invoiceById.get(printPayment.invoice_id) : undefined;
+        const currentBalance = linkedInvoice
+          ? Number(linkedInvoice.balance) + (creditOutByInvoice.get(linkedInvoice.id) ?? 0)
+          : null;
+        return (
+          <div id="fee-receipt-print" className="hidden">
+            <article className="mx-auto max-w-2xl bg-white p-8 text-slate-900">
+              <header className="border-b-2 border-[#065F46] pb-5 text-center">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#D97706]">OFFICIAL FEE PAYMENT RECEIPT</p>
+                <h1 className="mt-2 text-2xl font-extrabold uppercase text-[#065F46]">{workspace.school.name}</h1>
+                <p className="mt-1 text-sm text-slate-600">
+                  Academic Year {workspace.term?.academic_year} · Term {workspace.term?.term_number}
+                </p>
+              </header>
+
+              <section className="mt-6 grid grid-cols-2 gap-4 text-sm">
+                <p><strong>Receipt No.:</strong> {printPayment.trans_id}</p>
+                <p><strong>Date Paid:</strong> {new Date(printPayment.paid_at).toLocaleString('en-KE')}</p>
+                <p><strong>Learner:</strong> {linkedInvoice?.learner ? `${linkedInvoice.learner.first_name} ${linkedInvoice.learner.last_name}` : '—'}</p>
+                <p><strong>Admission No.:</strong> {linkedInvoice?.learner?.admission_number ?? '—'}</p>
+                <p><strong>Grade / Stream:</strong> {linkedInvoice?.learner?.stream ? `${linkedInvoice.learner.stream.grade_level} · ${linkedInvoice.learner.stream.stream_name}` : '—'}</p>
+                <p className="capitalize"><strong>Payment Method:</strong> {printPayment.payment_channel.replaceAll('_', ' ')}</p>
+                {printPayment.payer_name && (
+                  <p className="col-span-2"><strong>Received From:</strong> {printPayment.payer_name}</p>
+                )}
+              </section>
+
+              <table className="mt-7 w-full border-collapse text-sm">
+                <tbody>
+                  <tr>
+                    <th className="border border-slate-300 bg-slate-50 p-3 text-left">Amount Received</th>
+                    <td className="border border-slate-300 p-3 text-right text-base font-bold text-[#065F46]">
+                      {formatKes(printPayment.amount)}
+                    </td>
+                  </tr>
+                  {linkedInvoice && currentBalance !== null && (
+                    <>
+                      <tr>
+                        <th className="border border-slate-300 bg-slate-50 p-3 text-left">Total Term Billed</th>
+                        <td className="border border-slate-300 p-3 text-right">{formatKes(linkedInvoice.billed_amount)}</td>
+                      </tr>
+                      <tr>
+                        <th className="border border-slate-300 bg-slate-50 p-3 text-left">Total Paid to Date</th>
+                        <td className="border border-slate-300 p-3 text-right">{formatKes(linkedInvoice.paid_amount)}</td>
+                      </tr>
+                      <tr>
+                        <th className="border border-slate-300 bg-slate-50 p-3 text-left">
+                          {currentBalance < 0 ? 'Credit Balance Available' : 'Remaining Term Balance'}
+                        </th>
+                        <td className="border border-slate-300 p-3 text-right font-bold">
+                          {formatKes(Math.abs(currentBalance))}
+                        </td>
+                      </tr>
+                    </>
+                  )}
+                </tbody>
+              </table>
+
+              <footer className="mt-14 grid grid-cols-2 gap-12 text-center text-xs">
+                <div>
+                  <div className="h-8 border-b border-slate-500" />
+                  <p className="mt-2">Bursar / Cashier Signature &amp; Stamp</p>
+                </div>
+                <div>
+                  <div className="h-8 border-b border-slate-500" />
+                  <p className="mt-2">Parent / Guardian Signature</p>
+                </div>
+              </footer>
+            </article>
+          </div>
+        );
+      })()}
+
       {receiptInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
           if (event.target === event.currentTarget && !savingReceipt) setReceiptInvoice(null);
@@ -958,6 +1148,74 @@ export default function FeesPage() {
           </section>
         </div>
       )}
+
+      {voidingPayment && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !savingVoid) setVoidingPayment(null);
+          }}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="void-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="void-title" className="text-lg font-bold text-[#0F172A]">Void payment receipt</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Reference <strong>{voidingPayment.trans_id}</strong> · {formatKes(voidingPayment.amount)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close dialog"
+                disabled={savingVoid}
+                onClick={() => setVoidingPayment(null)}
+                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form className="mt-5 space-y-4" onSubmit={confirmVoidPayment}>
+              <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                Voiding keeps this receipt in the audit log as <strong>Voided</strong> and adds{' '}
+                <strong>{formatKes(voidingPayment.amount)}</strong> back to the learner&apos;s invoice balance.
+              </p>
+              <label className="block text-sm font-medium text-slate-700">
+                Reason for voiding (required for audit log)
+                <textarea
+                  className={fieldClass}
+                  rows={3}
+                  minLength={3}
+                  maxLength={300}
+                  required
+                  placeholder="e.g. Entered 50,000 instead of 20,000 on receipt TEST-REC-001"
+                  value={voidReason}
+                  onChange={(event) => setVoidReason(event.target.value)}
+                />
+              </label>
+              {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setVoidingPayment(null)}
+                  disabled={savingVoid}
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingVoid}
+                  className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {savingVoid && <LoaderCircle size={16} className="animate-spin" />}
+                  {savingVoid ? 'Voiding…' : 'Confirm void'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {stkInvoice && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
@@ -1007,13 +1265,22 @@ export default function FeesPage() {
           </section>
         </div>
       )}
+
       <style jsx global>{`
         @media print {
           @page { size: A4; margin: 14mm; }
           body { background: white !important; }
           body * { visibility: hidden !important; }
-          #fee-statements-print, #fee-statements-print * { visibility: visible !important; }
-          #fee-statements-print { display: block !important; position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; max-width: none !important; }
+          #fee-statements-print, #fee-statements-print *,
+          #fee-receipt-print, #fee-receipt-print * { visibility: visible !important; }
+          #fee-statements-print, #fee-receipt-print {
+            display: block !important;
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+          }
           .fee-statement-page { max-width: none !important; padding: 0 !important; }
           .fee-statement-page:not(:last-child) { break-after: page; page-break-after: always; }
           aside, nav, button { display: none !important; }
