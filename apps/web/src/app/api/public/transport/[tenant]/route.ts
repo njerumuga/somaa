@@ -12,6 +12,30 @@ import {
 import { enforceRateLimit } from '../../../../../lib/redis';
 import { requestWorker, workerError } from '../../../../../lib/worker-client';
 
+const memoryRateBuckets = new Map<string, number[]>();
+
+function enforceMemoryRateLimit(key: string, maxRequests: number, windowSeconds: number): boolean {
+  const now = Date.now();
+  const windowMs = windowSeconds * 1000;
+  for (const [entryKey, timestamps] of memoryRateBuckets) {
+    const active = timestamps.filter((ts) => now - ts < windowMs);
+    if (active.length) memoryRateBuckets.set(entryKey, active);
+    else memoryRateBuckets.delete(entryKey);
+  }
+  const existing = memoryRateBuckets.get(key) ?? [];
+  if (existing.length >= maxRequests) return false;
+  existing.push(now);
+  memoryRateBuckets.set(key, existing);
+  return true;
+}
+
+async function checkRateLimit(key: string, maxRequests: number, windowSeconds: number): Promise<boolean> {
+  if (process.env.REDIS_URL?.trim()) {
+    return enforceRateLimit(key, maxRequests, windowSeconds);
+  }
+  return enforceMemoryRateLimit(key, maxRequests, windowSeconds);
+}
+
 const requestCodeSchema = z.object({
   action: z.literal('request-code'),
   phone: z.string().trim().min(8).max(24),
@@ -58,7 +82,7 @@ async function getEnterpriseSchool(tenant: string): Promise<SchoolRow | null> {
   return data as SchoolRow;
 }
 
-async function getGuardianSession(request: Request, schoolId: string) {
+async function getGuardianSession(_request: Request, schoolId: string) {
   const token = (await cookies()).get('somaa_transport_session')?.value;
   if (!token) return null;
   const { data, error } = await createSupabaseAdminClient()
@@ -83,7 +107,15 @@ async function queueOtpSms(input: {
   purpose: 'transport_access' | 'gate_pickup';
   dedupeKey: string;
   message: string;
-}) {
+  otp: string;
+}): Promise<{ deliveredViaWorker: boolean }> {
+  const hasWorker = Boolean(
+    process.env.WORKER_INTERNAL_URL?.trim() && process.env.WORKER_INTERNAL_TOKEN?.trim(),
+  );
+  if (!hasWorker) {
+    console.info(`[Transport OTP fallback] ${input.purpose} for ${input.phone}: ${input.otp}`);
+    return { deliveredViaWorker: false };
+  }
   const result = await requestWorker('/internal/sms/one-time', {
     schoolId: input.schoolId,
     recipientPhone: input.phone,
@@ -92,6 +124,7 @@ async function queueOtpSms(input: {
     message: input.message,
   });
   if (!result.ok) throw new Error(workerError(result.body));
+  return { deliveredViaWorker: true };
 }
 
 export async function GET(
@@ -228,8 +261,8 @@ export async function POST(
     try {
       const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
       const [ipAllowed, phoneAllowed] = await Promise.all([
-        enforceRateLimit(`transport-otp:ip:${rateLimitHash(ip)}`, 10, 3600),
-        enforceRateLimit(`transport-otp:phone:${rateLimitHash(`${school.id}:${phone}`)}`, 5, 3600),
+        checkRateLimit(`transport-otp:ip:${rateLimitHash(ip)}`, 10, 3600),
+        checkRateLimit(`transport-otp:phone:${rateLimitHash(`${school.id}:${phone}`)}`, 5, 3600),
       ]);
       allowed = ipAllowed && phoneAllowed;
     } catch (error: unknown) {
@@ -252,6 +285,7 @@ export async function POST(
       return NextResponse.json({ error: 'Could not request a verification code.' }, { status: 500 });
     }
 
+    let previewOtp: string | undefined;
     if (guardian) {
       let otp: string;
       let otpHash: string;
@@ -277,13 +311,17 @@ export async function POST(
       }
 
       try {
-        await queueOtpSms({
+        const delivery = await queueOtpSms({
           schoolId: school.id,
           phone,
           purpose: 'transport_access',
           dedupeKey: `transport-access:${challengeId}`,
           message: `${school.name}: Your live transport verification code is ${otp}. It expires in 5 minutes. Do not share it.`,
+          otp,
         });
+        if (!delivery.deliveredViaWorker && process.env.TRANSPORT_OTP_PREVIEW === 'true') {
+          previewOtp = otp;
+        }
       } catch (error: unknown) {
         await supabase
           .from('guardian_transport_challenges')
@@ -298,6 +336,7 @@ export async function POST(
     return NextResponse.json({
       challengeId,
       message: 'If this number is registered with the school, a verification code has been sent.',
+      ...(previewOtp ? { previewOtp } : {}),
     }, { status: 202 });
   }
 
@@ -360,7 +399,7 @@ export async function POST(
 
   let pickupAllowed: boolean;
   try {
-    pickupAllowed = await enforceRateLimit(
+    pickupAllowed = await checkRateLimit(
       `gate-pickup:guardian:${rateLimitHash(`${school.id}:${guardianSession.guardian_id}`)}`,
       5,
       3600,
@@ -425,14 +464,19 @@ export async function POST(
     await supabase.from('gate_pickups').update({ expires_at: now, attempts_remaining: 0 }).eq('id', pickupId).eq('school_id', school.id);
     return NextResponse.json({ error: 'The registered guardian phone number is invalid.' }, { status: 400 });
   }
+  let previewPickupOtp: string | undefined;
   try {
-    await queueOtpSms({
+    const delivery = await queueOtpSms({
       schoolId: school.id,
       phone: recipientPhone,
       purpose: 'gate_pickup',
       dedupeKey: `gate-pickup:${pickupId}`,
       message: `${school.name}: Pickup code ${otp} for ${learner.first_name} ${learner.last_name}. Collector: ${parsed.data.collectorName}. Expires in 15 minutes. Do not share except at the school gate.`,
+      otp,
     });
+    if (!delivery.deliveredViaWorker && process.env.TRANSPORT_OTP_PREVIEW === 'true') {
+      previewPickupOtp = otp;
+    }
   } catch (error: unknown) {
     await supabase.from('gate_pickups').update({ expires_at: now, attempts_remaining: 0 }).eq('id', pickupId).eq('school_id', school.id);
     console.error('Pickup code SMS enqueue failed:', error instanceof Error ? error.message : 'unknown error');
@@ -442,5 +486,6 @@ export async function POST(
     created: true,
     learnerName: `${learner.first_name} ${learner.last_name}`,
     expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    ...(previewPickupOtp ? { previewOtp: previewPickupOtp } : {}),
   }, { status: 201 });
 }
