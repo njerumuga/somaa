@@ -10,7 +10,7 @@ export const runtime = 'nodejs';
 const MONTHLY_LIMIT = 100;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_FILE_BYTES + 128 * 1024;
-const MAX_SOURCE_CHARS = 30_000;
+const MAX_SOURCE_CHARS = 14_000;
 const BURST_LIMIT = 5;
 const BURST_WINDOW_MS = 60_000;
 const recentRequests = new Map<string, number[]>();
@@ -153,19 +153,20 @@ function sanitizeProviderReason(reason: string, apiKeys: string[]): string {
   return sanitized.slice(0, 240) || 'The provider returned no reason.';
 }
 
-async function resolveGroqModel(apiKey: string): Promise<string> {
+async function resolveGroqModels(apiKey: string): Promise<string[]> {
+  const fallbackModels = ['llama-3.1-8b-instant', 'openai/gpt-oss-120b'];
   try {
     const response = await fetch('https://api.groq.com/openai/v1/models', {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return 'llama-3.1-8b-instant';
+    if (!response.ok) return fallbackModels;
     const parsed = await response.json() as { data?: Array<{ id?: string; active?: boolean }> };
     const preferredOrder = [
+      'llama-3.1-8b-instant',
       'openai/gpt-oss-120b',
       'llama-3.3-70b-versatile',
       'qwen/qwen3-32b',
-      'llama-3.1-8b-instant',
       'openai/gpt-oss-20b',
     ];
     const available = (parsed.data ?? [])
@@ -179,23 +180,31 @@ async function resolveGroqModel(apiKey: string): Promise<string> {
       )
       .map((item) => item.id);
 
-    for (const candidate of preferredOrder) {
-      if (available.includes(candidate)) return candidate;
-    }
-    return available[0] ?? 'llama-3.1-8b-instant';
+    const ordered = preferredOrder.filter((candidate) => available.includes(candidate));
+    if (ordered.length > 0) return ordered.slice(0, 3);
+    return available.length > 0 ? available.slice(0, 2) : fallbackModels;
   } catch {
-    return 'llama-3.1-8b-instant';
+    return fallbackModels;
   }
 }
 
 async function generateWithGroq(prompt: string, apiKey: string): Promise<string> {
-  const model = await resolveGroqModel(apiKey);
-  return generateWithOpenAiCompatible(
-    prompt,
-    apiKey,
-    'https://api.groq.com/openai/v1/chat/completions',
-    model,
-  );
+  const models = await resolveGroqModels(apiKey);
+  const errors: string[] = [];
+  for (const model of models) {
+    try {
+      return await generateWithOpenAiCompatible(
+        prompt,
+        apiKey,
+        'https://api.groq.com/openai/v1/chat/completions',
+        model,
+      );
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : 'Unknown Groq error.';
+      errors.push(`${model}: ${reason}`);
+    }
+  }
+  throw new Error(errors.join('; '));
 }
 
 async function generateWithOpenAiCompatible(

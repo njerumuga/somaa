@@ -80,6 +80,11 @@ function validateAssessment(assessment: AssessmentValues, context: z.RefinementC
 
 const createSchema = assessmentValuesSchema.superRefine(validateAssessment);
 const updateSchema = z.object({ id: z.string().uuid(), ...fields }).superRefine(validateAssessment);
+const quickStatusSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['draft', 'published']),
+  release_marking_scheme: z.boolean().optional(),
+}).strict();
 const deleteSchema = z.object({ id: z.string().uuid() });
 
 async function validateStream(schoolId: string, gradeLevel: string, streamId: string | null) {
@@ -229,6 +234,37 @@ export async function PATCH(request: Request) {
   } catch {
     return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
   }
+
+  const supabase = createSupabaseAdminClient();
+  const quickParsed = quickStatusSchema.safeParse(payload);
+  if (quickParsed.success) {
+    const quick = quickParsed.data;
+    const releaseMarkingScheme = quick.status === 'published'
+      ? (quick.release_marking_scheme ?? false)
+      : false;
+    let query = supabase
+      .from('teacher_assessments')
+      .update({
+        status: quick.status,
+        release_marking_scheme: releaseMarkingScheme,
+      })
+      .eq('id', quick.id)
+      .eq('school_id', staff.schoolId);
+    if (staff.role === 'teacher') query = query.eq('teacher_user_id', staff.userId);
+    const { data: updated, error: updateError } = await query.select('id, status, release_marking_scheme').maybeSingle();
+    if (updateError) {
+      console.error('Teacher assessment status update failed:', updateError.message);
+      return NextResponse.json({ error: 'Could not update publication status.' }, { status: 500 });
+    }
+    if (!updated) return NextResponse.json({ error: 'Assessment not found or not editable.' }, { status: 404 });
+    return NextResponse.json({
+      id: updated.id,
+      status: updated.status,
+      release_marking_scheme: updated.release_marking_scheme,
+      saved: true,
+    });
+  }
+
   const parsed = updateSchema.safeParse(payload);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Assessment details are invalid.' }, { status: 400 });
@@ -242,7 +278,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: validationError instanceof Error ? validationError.message : 'Could not validate the stream.' }, { status: 503 });
   }
 
-  const supabase = createSupabaseAdminClient();
   let query = supabase
     .from('teacher_assessments')
     .update({

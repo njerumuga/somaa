@@ -123,6 +123,7 @@ export default function AssessmentsPage() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [publishingId, setPublishingId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [monthlyUsage, setMonthlyUsage] = useState<number | null>(null);
@@ -303,6 +304,32 @@ export default function AssessmentsPage() {
     }
   }
 
+  async function togglePublish(assessment: Assessment) {
+    const nextStatus: Status = assessment.status === 'published' ? 'draft' : 'published';
+    setPublishingId(assessment.id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/assessments', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: assessment.id, status: nextStatus }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not update publication status.');
+      setNotice(
+        nextStatus === 'published'
+          ? `"${assessment.title}" is now published to parent and student portals.`
+          : `"${assessment.title}" moved back to draft.`,
+      );
+      await loadData();
+    } catch (publishError: unknown) {
+      setError(publishError instanceof Error ? publishError.message : 'Could not update publication status.');
+    } finally {
+      setPublishingId('');
+    }
+  }
+
   async function deleteAssessment(id: string) {
     if (!window.confirm('Delete this assessment and its marking scheme?')) return;
     setError('');
@@ -462,6 +489,23 @@ export default function AssessmentsPage() {
                         {assessment.release_marking_scheme && <p className="mt-1 text-xs font-semibold text-emerald-700">Marking scheme released</p>}
                       </div>
                       <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={publishingId === assessment.id}
+                          onClick={() => void togglePublish(assessment)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                            assessment.status === 'published'
+                              ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                              : 'bg-[#065F46] text-white hover:bg-[#047857]'
+                          }`}
+                        >
+                          {publishingId === assessment.id ? (
+                            <LoaderCircle size={14} className="animate-spin" />
+                          ) : (
+                            <Check size={14} />
+                          )}
+                          {assessment.status === 'published' ? 'Unpublish' : 'Publish'}
+                        </button>
                         <button type="button" onClick={() => print(assessment, false)} className="action-button"><Printer size={14} /> Question Paper</button>
                         <button type="button" onClick={() => print(assessment, true)} disabled={assessment.status !== 'published' || !assessment.release_marking_scheme} className="action-button disabled:opacity-40"><Download size={14} /> Marking Scheme</button>
                         <button type="button" onClick={() => editAssessment(assessment)} className="action-button"><Pencil size={14} /> Edit</button>
