@@ -106,9 +106,9 @@ Source notes:
 ${sourceText}`;
 }
 
-async function generateWithGemini(prompt: string, apiKey: string): Promise<string> {
+async function generateWithGemini(prompt: string, apiKey: string, model: string): Promise<string> {
   const response = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -119,29 +119,54 @@ async function generateWithGemini(prompt: string, apiKey: string): Promise<strin
       signal: AbortSignal.timeout(45_000),
     },
   );
-  if (!response.ok) {
-    console.error('Gemini assessment generation failed:', response.status);
-    throw new Error(response.status === 429
-      ? 'The AI provider is busy. Please try again shortly.'
-      : 'The configured Gemini service could not generate this assessment.');
-  }
+  if (!response.ok) throw await upstreamError(response, apiKey);
   const result = await response.json() as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim();
-  if (!text) throw new Error('The AI provider returned an empty assessment.');
+  if (!text) throw new Error('The provider returned an empty assessment.');
   return text;
 }
 
-async function generateWithOpenAi(prompt: string, apiKey: string): Promise<string> {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+async function upstreamError(response: Response, apiKey: string): Promise<Error> {
+  const body = await response.text();
+  let reason = response.statusText || 'The provider rejected the request.';
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: string | { message?: string };
+      message?: string;
+    };
+    if (typeof parsed.error === 'string') reason = parsed.error;
+    else if (parsed.error?.message) reason = parsed.error.message;
+    else if (parsed.message) reason = parsed.message;
+  } catch {
+    reason = response.statusText || 'The provider returned a non-JSON error response.';
+  }
+  return new Error(`HTTP ${response.status}: ${sanitizeProviderReason(reason, [apiKey])}`);
+}
+
+function sanitizeProviderReason(reason: string, apiKeys: string[]): string {
+  let sanitized = reason.replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ' ').trim();
+  for (const key of apiKeys) {
+    if (key) sanitized = sanitized.split(key).join('[REDACTED]');
+  }
+  return sanitized.slice(0, 240) || 'The provider returned no reason.';
+}
+
+async function generateWithOpenAiCompatible(
+  prompt: string,
+  apiKey: string,
+  endpoint: string,
+  model: string,
+): Promise<string> {
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: 'gpt-4o-mini',
+      model,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You generate accurate, age-appropriate Kenyan CBC assessment JSON.' },
@@ -151,18 +176,71 @@ async function generateWithOpenAi(prompt: string, apiKey: string): Promise<strin
     }),
     signal: AbortSignal.timeout(45_000),
   });
-  if (!response.ok) {
-    console.error('OpenAI assessment generation failed:', response.status);
-    throw new Error(response.status === 429
-      ? 'The AI provider is busy. Please try again shortly.'
-      : 'The configured OpenAI service could not generate this assessment.');
-  }
+  if (!response.ok) throw await upstreamError(response, apiKey);
   const result = await response.json() as {
     choices?: Array<{ message?: { content?: string | null } }>;
   };
   const text = result.choices?.[0]?.message?.content?.trim();
-  if (!text) throw new Error('The AI provider returned an empty assessment.');
+  if (!text) throw new Error('The provider returned an empty assessment.');
   return text;
+}
+
+function validateGeneratedAssessment(
+  raw: string,
+  totalMarks: number,
+): z.infer<typeof generatedSchema> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('The provider returned invalid JSON.');
+  }
+  const generated = generatedSchema.safeParse(parsed);
+  if (!generated.success) {
+    throw new Error('The provider response did not match the assessment format.');
+  }
+  const questionMarks = generated.data.questions.reduce((sum, question) => sum + question.marks, 0);
+  if (questionMarks !== totalMarks) {
+    throw new Error('The provider did not allocate the requested total marks.');
+  }
+  const questionNumbers = new Set(generated.data.questions.map((question) => question.number));
+  const markingNumbers = new Set(generated.data.marking_scheme.map((item) => item.question_number));
+  if (
+    questionNumbers.size !== generated.data.questions.length
+    || generated.data.marking_scheme.length !== generated.data.questions.length
+    || markingNumbers.size !== generated.data.marking_scheme.length
+    || [...questionNumbers].some((number) => !markingNumbers.has(number))
+  ) {
+    throw new Error('The provider did not return a unique marking-scheme item for every question.');
+  }
+  return generated.data;
+}
+
+interface ProviderAttempt {
+  name: string;
+  apiKey: string;
+  generate: (prompt: string) => Promise<string>;
+}
+
+async function generateAssessment(
+  prompt: string,
+  totalMarks: number,
+  providerAttempts: ProviderAttempt[],
+): Promise<z.infer<typeof generatedSchema>> {
+  const apiKeys = providerAttempts.map((attempt) => attempt.apiKey);
+  const failures: string[] = [];
+  for (const attempt of providerAttempts) {
+    try {
+      const raw = await attempt.generate(prompt);
+      return validateGeneratedAssessment(raw, totalMarks);
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : 'Unknown provider error.';
+      failures.push(`${attempt.name}: ${sanitizeProviderReason(reason, apiKeys)}`);
+    }
+  }
+  throw new Error(
+    `All configured AI providers failed. ${failures.join('; ')}. Check the API keys and provider quotas, then retry.`,
+  );
 }
 
 async function removeUsageReservation(logId: string) {
@@ -186,14 +264,53 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'The upload is too large. Keep the notes file below 5 MB.' }, { status: 413 });
   }
 
+  const groqKey = process.env.GROQ_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const openAiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!geminiKey && !openAiKey) {
-    console.error('AI assessment generation is unavailable: GEMINI_API_KEY and OPENAI_API_KEY are not configured.');
+  if (!groqKey && !geminiKey && !openRouterKey && !openAiKey) {
+    console.error('AI assessment generation is unavailable: no provider API keys are configured.');
     return NextResponse.json({
-      error: 'AI generation is not configured. Set GEMINI_API_KEY or OPENAI_API_KEY on the server.',
+      error: 'AI generation is not configured. Set at least one of GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, or OPENAI_API_KEY on the server.',
     }, { status: 503 });
   }
+  const providerAttempts: ProviderAttempt[] = [
+    ...(groqKey ? [{
+      name: 'Groq',
+      apiKey: groqKey,
+      generate: (prompt: string) => generateWithOpenAiCompatible(
+        prompt,
+        groqKey,
+        'https://api.groq.com/openai/v1/chat/completions',
+        'llama-3.3-70b-versatile',
+      ),
+    }] : []),
+    ...(geminiKey ? ['gemini-3.8-flash', 'gemini-3-flash-preview'].map((model) => ({
+      name: `Gemini (${model})`,
+      apiKey: geminiKey,
+      generate: (prompt: string) => generateWithGemini(prompt, geminiKey, model),
+    })) : []),
+    ...(openRouterKey ? [{
+      name: 'OpenRouter',
+      apiKey: openRouterKey,
+      generate: (prompt: string) => generateWithOpenAiCompatible(
+        prompt,
+        openRouterKey,
+        'https://openrouter.ai/api/v1/chat/completions',
+        'openrouter/free',
+      ),
+    }] : []),
+    ...(openAiKey ? [{
+      name: 'OpenAI',
+      apiKey: openAiKey,
+      generate: (prompt: string) => generateWithOpenAiCompatible(
+        prompt,
+        openAiKey,
+        'https://api.openai.com/v1/chat/completions',
+        'gpt-4o-mini',
+      ),
+    }] : []),
+  ];
 
   let formData: FormData;
   try {
@@ -268,31 +385,11 @@ export async function POST(request: Request) {
 
   try {
     const prompt = promptForAssessment(input, safeSource);
-    const raw = geminiKey
-      ? await generateWithGemini(prompt, geminiKey)
-      : await generateWithOpenAi(prompt, openAiKey!);
-    const generated = generatedSchema.safeParse(JSON.parse(raw));
-    if (!generated.success) {
-      throw new Error('The AI response did not match the assessment format. Please retry or use manual entry.');
-    }
-    const questionMarks = generated.data.questions.reduce((sum, question) => sum + question.marks, 0);
-    if (questionMarks !== input.total_marks) {
-      throw new Error('The AI response did not allocate the requested total marks. Please retry or adjust the questions manually.');
-    }
-    const questionNumbers = new Set(generated.data.questions.map((question) => question.number));
-    const markingNumbers = new Set(generated.data.marking_scheme.map((item) => item.question_number));
-    if (
-      questionNumbers.size !== generated.data.questions.length
-      || generated.data.marking_scheme.length !== generated.data.questions.length
-      || markingNumbers.size !== generated.data.marking_scheme.length
-      || [...questionNumbers].some((number) => !markingNumbers.has(number))
-    ) {
-      throw new Error('The AI response did not provide a unique question and marking-scheme item for every question. Please retry.');
-    }
+    const generated = await generateAssessment(prompt, input.total_marks, providerAttempts);
     return NextResponse.json({
-      ...generated.data,
-      questions_json: { questions: generated.data.questions },
-      marking_scheme_json: { items: generated.data.marking_scheme },
+      ...generated,
+      questions_json: { questions: generated.questions },
+      marking_scheme_json: { items: generated.marking_scheme },
       monthlyLimit: MONTHLY_LIMIT,
       monthlyUsage: claim.monthly_usage,
     });
