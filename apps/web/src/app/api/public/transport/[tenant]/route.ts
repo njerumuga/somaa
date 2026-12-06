@@ -109,6 +109,43 @@ async function queueOtpSms(input: {
   message: string;
   otp: string;
 }): Promise<{ deliveredViaWorker: boolean }> {
+  const atApiKey = process.env.AT_API_KEY?.trim();
+  const atUsername = process.env.AT_USERNAME?.trim();
+  const atSenderId = process.env.AT_SENDER_ID?.trim();
+
+  if (atApiKey && atUsername) {
+    const endpoint =
+      atUsername === 'sandbox'
+        ? 'https://api.sandbox.africastalking.com/version1/messaging'
+        : 'https://api.africastalking.com/version1/messaging';
+
+    const params = new URLSearchParams({
+      username: atUsername,
+      to: input.phone,
+      message: input.message,
+    });
+    if (atSenderId) params.set('from', atSenderId);
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        apiKey: atApiKey,
+      },
+      body: params.toString(),
+    });
+
+    const data = await response.json().catch(() => null);
+    const recipientStatus = data?.SMSMessageData?.Recipients?.[0]?.status;
+    if (!response.ok || (recipientStatus && !['Success', 'Sent', 'Queued'].includes(recipientStatus))) {
+      throw new Error(
+        data?.SMSMessageData?.Message ?? `Africa's Talking SMS failed (${response.status})`,
+      );
+    }
+    return { deliveredViaWorker: true };
+  }
+
   const hasWorker = Boolean(
     process.env.WORKER_INTERNAL_URL?.trim() && process.env.WORKER_INTERNAL_TOKEN?.trim(),
   );
