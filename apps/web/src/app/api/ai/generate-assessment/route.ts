@@ -348,7 +348,12 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join('\n\n')
     .slice(0, MAX_SOURCE_CHARS);
-  if (source.trim().length < 20) {
+  const hasSource = Boolean(
+    uploadedText.trim()
+    || input.notes.trim()
+    || (input.strand.trim() && input.sub_strand.trim()),
+  );
+  if (!hasSource) {
     return NextResponse.json({ error: 'Upload notes, paste source notes, or provide a CBC strand and sub-strand.' }, { status: 400 });
   }
   const safeSource = redactPersonalData(source);

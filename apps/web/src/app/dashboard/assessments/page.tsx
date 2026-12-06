@@ -176,6 +176,11 @@ export default function AssessmentsPage() {
 
   async function generateAssessment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const hasSource = Boolean(file || notes.trim() || (strand.trim() && subStrand.trim()));
+    if (!hasSource) {
+      setError('Upload notes, paste source notes, or provide a CBC strand and sub-strand.');
+      return;
+    }
     setGenerating(true);
     setError('');
     setNotice('');
