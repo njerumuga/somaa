@@ -767,7 +767,7 @@ export default function FeesPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <Link
-                  href="/dashboard/mpesa-suspense"
+                  href="/dashboard/fees/suspense"
                   className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   M-Pesa suspense
