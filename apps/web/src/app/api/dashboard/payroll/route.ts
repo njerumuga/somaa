@@ -1,8 +1,9 @@
-import { calculateKenyanPayroll } from '@somaa/shared';
+import { calculateKenyanPayroll, normalizeKenyanPhone } from '@somaa/shared';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
+import { isDarajaB2cConfigured, sendMpesaSalaryPayout } from '../../../../lib/mpesa-b2c';
 
 const contractSchema = z.object({
   action: z.literal('contract'),
@@ -10,7 +11,15 @@ const contractSchema = z.object({
   basicSalary: z.coerce.number().finite().min(0).max(999_999_999),
   houseAllowance: z.coerce.number().finite().min(0).max(999_999_999),
   transportAllowance: z.coerce.number().finite().min(0).max(999_999_999),
-  kraPin: z.string().trim().toUpperCase().regex(/^[A-Z][0-9]{9}[A-Z]$/),
+  mpesaPhone: z.string().trim().max(24).optional().default(''),
+  payoutMethod: z.enum(['mpesa', 'bank']).optional().default('mpesa'),
+  kraPin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((val) => val === '' || /^[A-Z][0-9]{9}[A-Z]$/.test(val), 'Enter a valid KRA PIN or leave blank for simple M-Pesa payroll.')
+    .optional()
+    .default(''),
   nssfNumber: z.string().trim().max(40).optional().default(''),
   shifNumber: z.string().trim().max(40).optional().default(''),
   bankName: z.string().trim().max(120).optional().default(''),
@@ -21,6 +30,7 @@ const generateSchema = z.object({
   action: z.literal('generate'),
   year: z.number().int().min(2020).max(2200),
   month: z.number().int().min(1).max(12),
+  payrollMode: z.enum(['simple_mpesa', 'statutory']).default('simple_mpesa'),
 });
 
 const approveSchema = z.object({
@@ -28,10 +38,17 @@ const approveSchema = z.object({
   runId: z.string().uuid(),
 });
 
+const disburseMpesaSchema = z.object({
+  action: z.literal('disburse_mpesa'),
+  runId: z.string().uuid(),
+  mode: z.enum(['auto', 'record_paid']).optional().default('auto'),
+});
+
 const requestSchema = z.discriminatedUnion('action', [
   contractSchema,
   generateSchema,
   approveSchema,
+  disburseMpesaSchema,
 ]);
 
 interface ContractRow {
@@ -39,7 +56,9 @@ interface ContractRow {
   basic_salary: number | string;
   house_allowance: number | string;
   transport_allowance: number | string;
-  kra_pin: string;
+  mpesa_phone: string | null;
+  payout_method: 'mpesa' | 'bank' | null;
+  kra_pin: string | null;
   nssf_number: string | null;
   shif_number: string | null;
   bank_name: string | null;
@@ -50,6 +69,7 @@ interface StaffRow {
   id: string;
   full_name: string;
   email: string;
+  phone: string;
   role: string;
   is_active: boolean;
 }
@@ -61,26 +81,31 @@ export async function GET() {
   }
 
   const supabase = createSupabaseAdminClient();
-  const [staffResult, contractsResult, runsResult] = await Promise.all([
+  const [schoolResult, staffResult, contractsResult, runsResult] = await Promise.all([
+    supabase
+      .from('schools')
+      .select('name, mpesa_env, mpesa_shortcode, mpesa_consumer_key, mpesa_consumer_secret')
+      .eq('id', staff.schoolId)
+      .single(),
     supabase
       .from('staff_profiles')
-      .select('id, full_name, email, role, is_active')
+      .select('id, full_name, email, phone, role, is_active')
       .eq('school_id', staff.schoolId)
       .eq('is_active', true)
       .order('full_name'),
     supabase
       .from('staff_contracts')
-      .select('staff_id, basic_salary, house_allowance, transport_allowance, kra_pin, nssf_number, shif_number, bank_name, bank_account')
+      .select('staff_id, basic_salary, house_allowance, transport_allowance, mpesa_phone, payout_method, kra_pin, nssf_number, shif_number, bank_name, bank_account')
       .eq('school_id', staff.schoolId),
     supabase
       .from('payroll_runs')
-      .select('id, month, year, status, created_at, approved_at')
+      .select('id, month, year, status, payroll_mode, created_at, approved_at')
       .eq('school_id', staff.schoolId)
       .order('year', { ascending: false })
       .order('month', { ascending: false })
       .limit(24),
   ]);
-  const firstError = staffResult.error ?? contractsResult.error ?? runsResult.error;
+  const firstError = schoolResult.error ?? staffResult.error ?? contractsResult.error ?? runsResult.error;
   if (firstError) {
     console.error('Payroll workspace load failed:', firstError.message);
     return NextResponse.json({ error: 'Could not load payroll records.' }, { status: 500 });
@@ -89,19 +114,25 @@ export async function GET() {
   const staffById = new Map((staffResult.data as StaffRow[]).map((person) => [person.id, person]));
   const contracts = (contractsResult.data as ContractRow[])
     .filter((contract) => staffById.has(contract.staff_id))
-    .map((contract) => ({
-      ...contract,
-      basic_salary: Number(contract.basic_salary),
-      house_allowance: Number(contract.house_allowance),
-      transport_allowance: Number(contract.transport_allowance),
-      staff: staffById.get(contract.staff_id),
-    }));
+    .map((contract) => {
+      const person = staffById.get(contract.staff_id)!;
+      return {
+        ...contract,
+        basic_salary: Number(contract.basic_salary),
+        house_allowance: Number(contract.house_allowance),
+        transport_allowance: Number(contract.transport_allowance),
+        mpesa_phone: contract.mpesa_phone || person.phone,
+        payout_method: contract.payout_method ?? 'mpesa',
+        kra_pin: contract.kra_pin ?? '',
+        staff: person,
+      };
+    });
 
   const runIds = runsResult.data.map((run) => run.id);
   const { data: itemRows, error: itemsError } = runIds.length
     ? await supabase
         .from('payroll_items')
-        .select('id, run_id, staff_id, gross_pay, nssf, employer_nssf, shif, housing_levy, employer_housing_levy, paye, net_pay')
+        .select('id, run_id, staff_id, gross_pay, nssf, employer_nssf, shif, housing_levy, employer_housing_levy, paye, net_pay, mpesa_phone, payout_status, mpesa_receipt, paid_at')
         .eq('school_id', staff.schoolId)
         .in('run_id', runIds)
         .range(0, 19_999)
@@ -115,7 +146,7 @@ export async function GET() {
   const { data: itemStaff, error: itemStaffError } = historicalStaffIds.length
     ? await supabase
         .from('staff_profiles')
-        .select('id, full_name, email, role, is_active')
+        .select('id, full_name, email, phone, role, is_active')
         .eq('school_id', staff.schoolId)
         .in('id', historicalStaffIds)
     : { data: [], error: null };
@@ -127,6 +158,7 @@ export async function GET() {
 
   const itemsByRun = new Map<string, Array<Record<string, unknown>>>();
   for (const item of itemRows ?? []) {
+    const person = itemStaffById.get(item.staff_id) ?? null;
     const items = itemsByRun.get(item.run_id) ?? [];
     items.push({
       ...item,
@@ -138,15 +170,30 @@ export async function GET() {
       employer_housing_levy: Number(item.employer_housing_levy),
       paye: Number(item.paye),
       net_pay: Number(item.net_pay),
-      staff: itemStaffById.get(item.staff_id) ?? null,
+      mpesa_phone: item.mpesa_phone || person?.phone || null,
+      payout_status: item.payout_status ?? 'pending',
+      staff: person,
     });
     itemsByRun.set(item.run_id, items);
   }
 
+  const b2cApiReady = isDarajaB2cConfigured({
+    mpesa_env: (schoolResult.data.mpesa_env as 'sandbox' | 'production') ?? 'sandbox',
+    mpesa_shortcode: schoolResult.data.mpesa_shortcode,
+    mpesa_consumer_key: schoolResult.data.mpesa_consumer_key,
+    mpesa_consumer_secret: schoolResult.data.mpesa_consumer_secret,
+  });
+
   return NextResponse.json({
+    schoolName: schoolResult.data.name,
+    b2cApiReady,
     staff: staffResult.data,
     contracts,
-    runs: runsResult.data.map((run) => ({ ...run, items: itemsByRun.get(run.id) ?? [] })),
+    runs: runsResult.data.map((run) => ({
+      ...run,
+      payroll_mode: run.payroll_mode ?? 'simple_mpesa',
+      items: itemsByRun.get(run.id) ?? [],
+    })),
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -174,7 +221,7 @@ export async function POST(request: Request) {
   if (parsed.data.action === 'contract') {
     const { data: employee, error: employeeError } = await supabase
       .from('staff_profiles')
-      .select('id')
+      .select('id, phone')
       .eq('school_id', staff.schoolId)
       .eq('id', parsed.data.staffId)
       .eq('is_active', true)
@@ -187,13 +234,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Choose an active staff member from this school.' }, { status: 400 });
     }
 
+    const rawPhone = parsed.data.mpesaPhone || employee.phone || '';
+    const normalizedPhone = rawPhone ? normalizeKenyanPhone(rawPhone) : null;
+    if (parsed.data.payoutMethod === 'mpesa' && !normalizedPhone) {
+      return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678).' }, { status: 400 });
+    }
+
     const { error } = await supabase.from('staff_contracts').upsert({
       school_id: staff.schoolId,
       staff_id: parsed.data.staffId,
       basic_salary: parsed.data.basicSalary,
       house_allowance: parsed.data.houseAllowance,
       transport_allowance: parsed.data.transportAllowance,
-      kra_pin: parsed.data.kraPin,
+      mpesa_phone: normalizedPhone,
+      payout_method: parsed.data.payoutMethod,
+      kra_pin: parsed.data.kraPin || null,
       nssf_number: parsed.data.nssfNumber || null,
       shif_number: parsed.data.shifNumber || null,
       bank_name: parsed.data.bankName || null,
@@ -210,7 +265,7 @@ export async function POST(request: Request) {
   if (parsed.data.action === 'generate') {
     const { data: contracts, error: contractsError } = await supabase
       .from('staff_contracts')
-      .select('staff_id, basic_salary, house_allowance, transport_allowance')
+      .select('staff_id, basic_salary, house_allowance, transport_allowance, mpesa_phone')
       .eq('school_id', staff.schoolId);
     if (contractsError) {
       console.error('Payroll contract load failed:', contractsError.message);
@@ -219,7 +274,7 @@ export async function POST(request: Request) {
     const { data: employees, error: employeesError } = contracts.length
       ? await supabase
           .from('staff_profiles')
-          .select('id')
+          .select('id, phone')
           .eq('school_id', staff.schoolId)
           .eq('is_active', true)
           .in('id', contracts.map((contract) => contract.staff_id))
@@ -229,14 +284,37 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Could not load contracted staff.' }, { status: 500 });
     }
 
-    const activeIds = new Set((employees ?? []).map((employee) => employee.id));
+    const employeeById = new Map((employees ?? []).map((employee) => [employee.id, employee]));
+    const isSimple = parsed.data.payrollMode === 'simple_mpesa';
     const items = contracts
-      .filter((contract) => activeIds.has(contract.staff_id))
+      .filter((contract) => employeeById.has(contract.staff_id))
       .map((contract) => {
+        const basicSalary = Number(contract.basic_salary);
+        const houseAllowance = Number(contract.house_allowance);
+        const transportAllowance = Number(contract.transport_allowance);
+        const employee = employeeById.get(contract.staff_id)!;
+        const mpesaPhone = contract.mpesa_phone || normalizeKenyanPhone(employee.phone) || null;
+
+        if (isSimple) {
+          const grossPay = Math.round((basicSalary + houseAllowance + transportAllowance) * 100) / 100;
+          return {
+            staff_id: contract.staff_id,
+            gross_pay: grossPay,
+            nssf: 0,
+            employer_nssf: 0,
+            shif: 0,
+            housing_levy: 0,
+            employer_housing_levy: 0,
+            paye: 0,
+            net_pay: grossPay,
+            mpesa_phone: mpesaPhone,
+          };
+        }
+
         const calculation = calculateKenyanPayroll({
-          basicSalary: Number(contract.basic_salary),
-          houseAllowance: Number(contract.house_allowance),
-          transportAllowance: Number(contract.transport_allowance),
+          basicSalary,
+          houseAllowance,
+          transportAllowance,
         });
         return {
           staff_id: contract.staff_id,
@@ -248,6 +326,7 @@ export async function POST(request: Request) {
           employer_housing_levy: calculation.employerHousingLevy,
           paye: calculation.paye,
           net_pay: calculation.netPay,
+          mpesa_phone: mpesaPhone,
         };
       });
     if (!items.length) {
@@ -259,6 +338,7 @@ export async function POST(request: Request) {
       p_year: parsed.data.year,
       p_month: parsed.data.month,
       p_items: items,
+      p_payroll_mode: parsed.data.payrollMode,
     });
     if (error) {
       console.error('Payroll run generation failed:', error.message);
@@ -267,17 +347,114 @@ export async function POST(request: Request) {
     return NextResponse.json({ runId }, { status: 201 });
   }
 
-  const { data: approved, error } = await supabase.rpc('approve_payroll_run', {
-    p_school_id: staff.schoolId,
-    p_run_id: parsed.data.runId,
-    p_approved_by: staff.userId,
+  if (parsed.data.action === 'approve') {
+    const { data: approved, error } = await supabase.rpc('approve_payroll_run', {
+      p_school_id: staff.schoolId,
+      p_run_id: parsed.data.runId,
+      p_approved_by: staff.userId,
+    });
+    if (error) {
+      console.error('Payroll approval failed:', error.message);
+      return NextResponse.json({ error: 'Could not approve this payroll run.' }, { status: 500 });
+    }
+    if (!approved) {
+      return NextResponse.json({ error: 'This payroll run is not an approvable draft.' }, { status: 409 });
+    }
+    return NextResponse.json({ approved: true });
+  }
+
+  // action === 'disburse_mpesa'
+  const [{ data: school, error: schoolError }, { data: run, error: runError }] = await Promise.all([
+    supabase
+      .from('schools')
+      .select('name, mpesa_env, mpesa_shortcode, mpesa_consumer_key, mpesa_consumer_secret')
+      .eq('id', staff.schoolId)
+      .single(),
+    supabase
+      .from('payroll_runs')
+      .select('id, month, year, status')
+      .eq('school_id', staff.schoolId)
+      .eq('id', parsed.data.runId)
+      .single(),
+  ]);
+  if (schoolError || runError || !run) {
+    return NextResponse.json({ error: 'Payroll run could not be loaded.' }, { status: 404 });
+  }
+  if (run.status !== 'approved') {
+    return NextResponse.json({ error: 'Approve the payroll run before disbursing via M-Pesa.' }, { status: 409 });
+  }
+
+  const { data: items, error: itemsError } = await supabase
+    .from('payroll_items')
+    .select('id, staff_id, net_pay, mpesa_phone, payout_status')
+    .eq('school_id', staff.schoolId)
+    .eq('run_id', run.id);
+  if (itemsError || !items?.length) {
+    return NextResponse.json({ error: 'No payroll items found for this run.' }, { status: 400 });
+  }
+
+  const b2cConfig = {
+    mpesa_env: (school.mpesa_env as 'sandbox' | 'production') ?? 'sandbox',
+    mpesa_shortcode: school.mpesa_shortcode,
+    mpesa_consumer_key: school.mpesa_consumer_key,
+    mpesa_consumer_secret: school.mpesa_consumer_secret,
+  };
+  const useDarajaApi = parsed.data.mode === 'auto' && isDarajaB2cConfigured(b2cConfig);
+  const paidAt = new Date().toISOString();
+  let processedCount = 0;
+
+  for (const item of items) {
+    if (item.payout_status === 'paid') {
+      processedCount += 1;
+      continue;
+    }
+    const netPay = Number(item.net_pay);
+    if (netPay <= 0) continue;
+
+    if (useDarajaApi) {
+      if (!item.mpesa_phone) {
+        return NextResponse.json({ error: 'Every staff member must have a valid M-Pesa phone number before B2C disbursement.' }, { status: 400 });
+      }
+      const payout = await sendMpesaSalaryPayout(b2cConfig, {
+        phoneE164: item.mpesa_phone,
+        amount: netPay,
+        remarks: `${school.name} Salary ${run.month}/${run.year}`,
+        occasion: `Payroll ${run.month}-${run.year}`,
+      });
+      await supabase
+        .from('payroll_items')
+        .update({
+          payout_status: 'paid',
+          mpesa_receipt: payout.reference,
+          paid_at: paidAt,
+        })
+        .eq('id', item.id)
+        .eq('school_id', staff.schoolId);
+      processedCount += 1;
+    } else {
+      const manualRef = `MPESA-BULK-${run.year}${String(run.month).padStart(2, '0')}-${item.id.slice(0, 6).toUpperCase()}`;
+      await supabase
+        .from('payroll_items')
+        .update({
+          payout_status: 'paid',
+          mpesa_receipt: manualRef,
+          paid_at: paidAt,
+        })
+        .eq('id', item.id)
+        .eq('school_id', staff.schoolId);
+      processedCount += 1;
+    }
+  }
+
+  await supabase
+    .from('payroll_runs')
+    .update({ status: 'paid' })
+    .eq('id', run.id)
+    .eq('school_id', staff.schoolId);
+
+  return NextResponse.json({
+    disbursed: true,
+    channel: useDarajaApi ? 'daraja_b2c' : 'bulk_recorded',
+    processedCount,
   });
-  if (error) {
-    console.error('Payroll approval failed:', error.message);
-    return NextResponse.json({ error: 'Could not approve this payroll run.' }, { status: 500 });
-  }
-  if (!approved) {
-    return NextResponse.json({ error: 'This payroll run is not an approvable draft.' }, { status: 409 });
-  }
-  return NextResponse.json({ approved: true });
 }
