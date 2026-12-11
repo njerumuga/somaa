@@ -38,6 +38,59 @@ const requestSchema = z.discriminatedUnion('audience', [
   }),
 ]);
 
+async function resolveOrCreateCreditInvoice(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  schoolId: string,
+  learnerId: string,
+) {
+  const { data: term } = await supabase
+    .from('academic_terms')
+    .select('id')
+    .eq('school_id', schoolId)
+    .eq('is_current', true)
+    .order('academic_year', { ascending: false })
+    .order('term_number', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let targetTermId = term?.id ?? null;
+  if (!targetTermId) {
+    const { data: latestTerm } = await supabase
+      .from('academic_terms')
+      .select('id')
+      .eq('school_id', schoolId)
+      .order('academic_year', { ascending: false })
+      .order('term_number', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    targetTermId = latestTerm?.id ?? null;
+  }
+  if (!targetTermId) return null;
+
+  const { data: existing } = await supabase
+    .from('fee_invoices')
+    .select('id, balance')
+    .eq('school_id', schoolId)
+    .eq('learner_id', learnerId)
+    .eq('term_id', targetTermId)
+    .maybeSingle();
+  if (existing) return existing;
+
+  const { data: created } = await supabase
+    .from('fee_invoices')
+    .insert({
+      school_id: schoolId,
+      learner_id: learnerId,
+      term_id: targetTermId,
+      billed_amount: 0,
+      paid_amount: 0,
+      status: 'unpaid',
+    })
+    .select('id, balance')
+    .single();
+  return created ?? null;
+}
+
 export async function POST(request: Request) {
   let payload: unknown;
   try {
@@ -85,29 +138,11 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (!learner) return NextResponse.json({ error: 'Learner admission number was not found.' }, { status: 404 });
 
-    const { data: term } = await supabase
-      .from('academic_terms')
-      .select('id')
-      .eq('school_id', school.id)
-      .eq('is_current', true)
-      .order('academic_year', { ascending: false })
-      .order('term_number', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!term) return NextResponse.json({ error: 'No active academic term invoice was found.' }, { status: 404 });
-
-    const { data: invoice } = await supabase
-      .from('fee_invoices')
-      .select('id, balance')
-      .eq('school_id', school.id)
-      .eq('learner_id', learner.id)
-      .eq('term_id', term.id)
-      .gt('balance', 0)
-      .maybeSingle();
-    if (!invoice) return NextResponse.json({ error: 'This learner has no outstanding fee balance.' }, { status: 404 });
-    if (requestedAmount && requestedAmount > Number(invoice.balance)) {
+    const invoice = await resolveOrCreateCreditInvoice(supabase, school.id, learner.id);
+    if (!invoice) return NextResponse.json({ error: 'No academic term is configured for this school yet.' }, { status: 404 });
+    if (!requestedAmount && Math.floor(Number(invoice.balance)) < 1) {
       return NextResponse.json(
-        { error: `Amount exceeds the current fee balance of Ksh ${Number(invoice.balance).toLocaleString('en-KE')}.` },
+        { error: 'Current balance is Ksh 0. Enter the custom amount in KES you wish to prepay toward next term.' },
         { status: 400 },
       );
     }
@@ -125,29 +160,11 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (!learner) return NextResponse.json({ error: 'This child is not linked to your parent account.' }, { status: 404 });
 
-    const { data: term } = await supabase
-      .from('academic_terms')
-      .select('id')
-      .eq('school_id', learner.school_id)
-      .eq('is_current', true)
-      .order('academic_year', { ascending: false })
-      .order('term_number', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!term) return NextResponse.json({ error: 'No active term invoice was found.' }, { status: 404 });
-
-    const { data: invoice } = await supabase
-      .from('fee_invoices')
-      .select('id, balance')
-      .eq('school_id', learner.school_id)
-      .eq('learner_id', learner.id)
-      .eq('term_id', term.id)
-      .gt('balance', 0)
-      .maybeSingle();
-    if (!invoice) return NextResponse.json({ error: 'There is no outstanding fee balance for this term.' }, { status: 404 });
-    if (requestedAmount && requestedAmount > Number(invoice.balance)) {
+    const invoice = await resolveOrCreateCreditInvoice(supabase, learner.school_id, learner.id);
+    if (!invoice) return NextResponse.json({ error: 'No academic term is configured for this school yet.' }, { status: 404 });
+    if (!requestedAmount && Math.floor(Number(invoice.balance)) < 1) {
       return NextResponse.json(
-        { error: `Amount exceeds the current fee balance of Ksh ${Number(invoice.balance).toLocaleString('en-KE')}.` },
+        { error: 'Current balance is Ksh 0. Enter the custom amount in KES you wish to prepay toward next term.' },
         { status: 400 },
       );
     }
@@ -161,14 +178,10 @@ export async function POST(request: Request) {
       .select('id, balance')
       .eq('school_id', staff.schoolId)
       .eq('id', parsed.data.invoiceId)
-      .gt('balance', 0)
       .maybeSingle();
-    if (!invoice) return NextResponse.json({ error: 'Invoice not found or has no balance due.' }, { status: 404 });
-    if (requestedAmount && requestedAmount > Number(invoice.balance)) {
-      return NextResponse.json(
-        { error: `Amount exceeds the current balance of Ksh ${Number(invoice.balance).toLocaleString('en-KE')}.` },
-        { status: 400 },
-      );
+    if (!invoice) return NextResponse.json({ error: 'Invoice not found.' }, { status: 404 });
+    if (!requestedAmount && Math.floor(Number(invoice.balance)) < 1) {
+      return NextResponse.json({ error: 'Enter a custom KES amount to prepay on a settled invoice.' }, { status: 400 });
     }
     schoolId = staff.schoolId;
     invoiceId = invoice.id;

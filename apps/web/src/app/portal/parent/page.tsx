@@ -233,14 +233,14 @@ export default function ParentPortalPage() {
                   </span>
                 </div>
 
-                {balanceDue > 0 && collectionMode !== 'bank_instructions' && (
+                {collectionMode !== 'bank_instructions' && (
                   <form onSubmit={sendParentStkPrompt} className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#065F46]">
                       <Smartphone size={15} />
                       <span>PAY NOW WITH M-PESA EXPRESS</span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600">
-                      Enter your M-Pesa phone number and any amount up to {money(balanceDue)}. You will get an M-Pesa PIN prompt immediately.
+                      Enter your M-Pesa phone number and any amount you wish to pay. Any overpayment rolls forward automatically as credit for next term.
                     </p>
                     <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                       <input
@@ -256,7 +256,7 @@ export default function ParentPortalPage() {
                         type="number"
                         inputMode="numeric"
                         min={1}
-                        max={balanceDue}
+                        max={250000}
                         step={1}
                         required
                         placeholder="Amount (KES)"
@@ -271,7 +271,7 @@ export default function ParentPortalPage() {
                       className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#054d39] disabled:opacity-60"
                     >
                       {payBusy && <LoaderCircle size={15} className="animate-spin" />}
-                      {payBusy ? 'Sending M-Pesa prompt…' : `Pay ${payAmount ? money(payAmount) : money(balanceDue)} via M-Pesa`}
+                      {payBusy ? 'Sending M-Pesa prompt…' : `Pay ${payAmount ? money(payAmount) : (balanceDue > 0 ? money(balanceDue) : 'Fees')} via M-Pesa`}
                     </button>
                   </form>
                 )}

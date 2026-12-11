@@ -143,7 +143,7 @@ export function PublicFeePaymentWidget({
       </div>
       <h2 className="mt-2 text-lg font-bold text-slate-900">Pay Fees with M-Pesa</h2>
       <p className="mt-1.5 text-sm leading-6 text-slate-600">
-        Enter the learner admission number, your M-Pesa phone number, and the amount you wish to pay today.
+        Enter the learner admission number, your M-Pesa phone number, and any amount you wish to pay today. Any extra payment rolls forward as credit for next term.
       </p>
       <form onSubmit={sendPrompt} className="mt-4 space-y-3">
         <label className="block text-sm font-medium text-slate-700">
