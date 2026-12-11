@@ -1,6 +1,6 @@
+'use client';
 import type { FormEvent } from 'react';
 import { FileCheck2 } from 'lucide-react';
-'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, CalendarCheck, Check, Copy, GraduationCap, LoaderCircle, Smartphone, Wallet } from 'lucide-react';
