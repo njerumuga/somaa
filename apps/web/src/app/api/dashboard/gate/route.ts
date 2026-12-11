@@ -6,7 +6,7 @@ import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 import { generateSixDigitOtp, hashOneTimeCode } from '../../../../lib/otp';
 import { enforceRateLimit } from '../../../../lib/redis';
-import { requestWorker, workerError } from '../../../../lib/worker-client';
+import { deliverOneTimeCode } from '../../../../lib/otp-delivery';
 
 const requestSchema = z.discriminatedUnion('action', [
   z.object({
@@ -164,21 +164,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Could not create a pickup code.' }, { status: 500 });
     }
 
+    let previewOtp: string | undefined;
+    let channel: 'whatsapp' | 'sms' | 'preview' = 'preview';
     try {
-      const result = await requestWorker('/internal/sms/one-time', {
+      const delivery = await deliverOneTimeCode({
         schoolId: staff.schoolId,
-        recipientPhone,
+        phone: recipientPhone,
         purpose: 'gate_pickup',
         dedupeKey: `gate-pickup:${pickupId}`,
         message: `${school.name}: Pickup code ${otp} for ${learner.first_name} ${learner.last_name}. Collector: ${parsed.data.collectorName}. Expires in 15 minutes. Do not share except at the school gate.`,
+        otp,
       });
-      if (!result.ok) throw new Error(workerError(result.body));
+      channel = delivery.channel;
+      if (!delivery.delivered) {
+        previewOtp = otp;
+      }
     } catch (error: unknown) {
       await supabase.from('gate_pickups').update({ expires_at: now, attempts_remaining: 0 }).eq('id', pickupId).eq('school_id', staff.schoolId);
-      console.error('Gate pickup SMS enqueue failed:', error instanceof Error ? error.message : 'unknown error');
+      console.error('Gate pickup OTP delivery failed:', error instanceof Error ? error.message : 'unknown error');
       return NextResponse.json({ error: 'Could not send the pickup code. Please try again.' }, { status: 503 });
     }
-    return NextResponse.json({ created: true }, { status: 201 });
+    return NextResponse.json({ created: true, channel, ...(previewOtp ? { previewOtp } : {}) }, { status: 201 });
   }
 
   let allowed: boolean;
