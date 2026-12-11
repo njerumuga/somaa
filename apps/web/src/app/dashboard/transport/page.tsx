@@ -315,7 +315,11 @@ export default function TransportPage() {
                       {route.is_active_trip ? 'Active trip' : 'Trip stopped'}
                     </p>
                     {route.id === selectedRouteId && route.is_active_trip && (
-                      <span className="text-xs font-semibold text-[#065F46]">{tracking ? 'GPS sharing enabled' : 'Waiting for GPS permission'}</span>
+                      <span className="text-xs font-semibold text-[#065F46]">
+                        {tracking || (route.latestLocation && Date.now() - new Date(route.latestLocation.recorded_at).getTime() < 5 * 60_000)
+                          ? 'GPS sharing enabled'
+                          : 'Waiting for GPS permission'}
+                      </span>
                     )}
                   </div>
                   {route.latestLocation ? (

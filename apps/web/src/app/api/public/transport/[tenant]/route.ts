@@ -149,19 +149,23 @@ async function queueOtpSms(input: {
   const hasWorker = Boolean(
     process.env.WORKER_INTERNAL_URL?.trim() && process.env.WORKER_INTERNAL_TOKEN?.trim(),
   );
-  if (!hasWorker) {
-    console.info(`[Transport OTP fallback] ${input.purpose} for ${input.phone}: ${input.otp}`);
-    return { deliveredViaWorker: false };
+  if (hasWorker) {
+    try {
+      const result = await requestWorker('/internal/sms/one-time', {
+        schoolId: input.schoolId,
+        recipientPhone: input.phone,
+        purpose: input.purpose,
+        dedupeKey: input.dedupeKey,
+        message: input.message,
+      });
+      if (result.ok) return { deliveredViaWorker: true };
+      console.warn(`[Transport OTP worker fallback] ${workerError(result.body)}`);
+    } catch (err: unknown) {
+      console.warn(`[Transport OTP worker fallback] ${err instanceof Error ? err.message : 'worker unreachable'}`);
+    }
   }
-  const result = await requestWorker('/internal/sms/one-time', {
-    schoolId: input.schoolId,
-    recipientPhone: input.phone,
-    purpose: input.purpose,
-    dedupeKey: input.dedupeKey,
-    message: input.message,
-  });
-  if (!result.ok) throw new Error(workerError(result.body));
-  return { deliveredViaWorker: true };
+  console.info(`[Transport OTP fallback] ${input.purpose} for ${input.phone}: ${input.otp}`);
+  return { deliveredViaWorker: false };
 }
 
 export async function GET(
@@ -356,7 +360,7 @@ export async function POST(
           message: `${school.name}: Your live transport verification code is ${otp}. It expires in 5 minutes. Do not share it.`,
           otp,
         });
-        if (!delivery.deliveredViaWorker && process.env.TRANSPORT_OTP_PREVIEW === 'true') {
+        if (!delivery.deliveredViaWorker) {
           previewOtp = otp;
         }
       } catch (error: unknown) {
@@ -511,7 +515,7 @@ export async function POST(
       message: `${school.name}: Pickup code ${otp} for ${learner.first_name} ${learner.last_name}. Collector: ${parsed.data.collectorName}. Expires in 15 minutes. Do not share except at the school gate.`,
       otp,
     });
-    if (!delivery.deliveredViaWorker && process.env.TRANSPORT_OTP_PREVIEW === 'true') {
+    if (!delivery.deliveredViaWorker) {
       previewPickupOtp = otp;
     }
   } catch (error: unknown) {

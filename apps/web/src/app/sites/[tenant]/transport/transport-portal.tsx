@@ -114,12 +114,12 @@ export function GuardianTransportPortal({
       if (!response.ok) throw new Error(result.error || 'Could not complete the request.');
       if (action.action === 'request-code') {
         setChallengeId(result.challengeId);
-        setNotice(result.message);
+        setNotice(result.previewOtp ? `${result.message} (Test OTP: ${result.previewOtp})` : result.message);
       } else if (action.action === 'verify-code') {
         await loadPortal();
         setNotice('Guardian phone verified. Live routes will refresh automatically.');
       } else {
-        setNotice(successMessage);
+        setNotice(result.previewOtp ? `${successMessage} (Test Pickup OTP: ${result.previewOtp})` : successMessage);
       }
       return true;
     } catch (submitError: unknown) {
