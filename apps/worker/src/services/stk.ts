@@ -68,7 +68,7 @@ export async function initiateSchoolStkPush(input: {
       .maybeSingle(),
     supabase
       .from('school_gateways')
-      .select('school_id, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret')
+      .select('school_id, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret')
       .eq('school_id', input.schoolId)
       .maybeSingle(),
   ]);
@@ -276,7 +276,7 @@ export async function registerSchoolC2bUrls(schoolId: string): Promise<void> {
   const supabase = getSupabaseAdmin();
   const { data: gateway, error } = await supabase
     .from('school_gateways')
-    .select('school_id, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret')
+    .select('school_id, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret')
     .eq('school_id', schoolId)
     .maybeSingle();
   if (error) throw new Error(`Could not load gateway settings: ${error.message}`);
