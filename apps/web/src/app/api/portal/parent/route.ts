@@ -103,7 +103,7 @@ export async function GET(request: Request) {
       .single(),
     supabase
       .from('school_gateways')
-      .select('mpesa_business_type, mpesa_shortcode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
+      .select('mpesa_collection_mode, mpesa_business_type, mpesa_shortcode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
       .eq('school_id', selected.school_id)
       .maybeSingle(),
   ]);

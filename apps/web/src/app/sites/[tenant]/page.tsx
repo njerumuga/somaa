@@ -182,6 +182,13 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
   const config = {
     ...school.website_config,
   };
+  const publicSupabase = createPublicSupabaseClient();
+  const { data: gatewayRow } = await publicSupabase
+    .from('school_gateways')
+    .select('mpesa_collection_mode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
+    .eq('school_id', school.id)
+    .maybeSingle();
+
   const effectiveSubscriptionStatus = getEffectiveSubscriptionStatus(
     school.subscription_status,
     school.trial_ends_at,
@@ -223,6 +230,14 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
           'live_bus_gps',
         ),
         admissionNumber: admissionNumber ?? '',
+        collection: {
+          mode: (gatewayRow?.mpesa_collection_mode as 'managed' | 'bank_instructions' | 'custom_daraja') ?? 'managed',
+          bankName: gatewayRow?.bank_name ?? null,
+          bankBranch: gatewayRow?.bank_branch ?? null,
+          bankPaybill: gatewayRow?.bank_paybill ?? null,
+          bankAccountNumber: gatewayRow?.bank_account_number ?? null,
+          bankAccountName: gatewayRow?.bank_account_name ?? null,
+        },
       }}
     />
   );

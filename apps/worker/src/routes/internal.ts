@@ -12,6 +12,7 @@ const stkRequestSchema = z.object({
   schoolId: z.string().uuid(),
   invoiceId: z.string().uuid(),
   phone: z.string().trim().min(8).max(20),
+  amount: z.number().int().min(1).max(250000).optional(),
   requestIp: z.string().min(1).max(128),
 });
 

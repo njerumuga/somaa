@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, GraduationCap, LoaderCircle, Wallet } from 'lucide-react';
+import { Building2, CalendarCheck, Check, Copy, GraduationCap, LoaderCircle, Smartphone, Wallet } from 'lucide-react';
 import { AssessmentHub } from '../../../components/portal/assessment-hub';
 
 interface ChildOption {
@@ -26,7 +26,16 @@ interface ParentData {
     payments: Array<{ trans_id: string; payment_channel: string; amount: number; paid_at: string }>;
     assessments: Array<{ subject_name: string; raw_score: number | null; cbc_level: string | null; teacher_remarks: string | null; updated_at: string }>;
     attendance: Array<{ date: string; status: 'present' | 'absent' | 'late' }>;
-    mpesa: null | { mpesa_business_type: string; mpesa_shortcode: string | null };
+    mpesa: null | {
+      mpesa_collection_mode?: 'managed' | 'bank_instructions' | 'custom_daraja';
+      mpesa_business_type: string;
+      mpesa_shortcode: string | null;
+      bank_name: string | null;
+      bank_branch: string | null;
+      bank_paybill: string | null;
+      bank_account_number: string | null;
+      bank_account_name: string | null;
+    };
     enterprise: boolean;
   };
 }
@@ -39,6 +48,10 @@ export default function ParentPortalPage() {
   const [selectedChildId, setSelectedChildId] = useState('');
   const [collectorName, setCollectorName] = useState('');
   const [collectorPhone, setCollectorPhone] = useState('');
+  const [payPhone, setPayPhone] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [payBusy, setPayBusy] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
   const [loading, setLoading] = useState(true);
   const [pickupBusy, setPickupBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,7 +66,11 @@ export default function ParentPortalPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load the parent portal.');
       setData(result);
-      if (result.selectedChild) setSelectedChildId(result.selectedChild.id);
+      if (result.selectedChild) {
+        setSelectedChildId(result.selectedChild.id);
+        const bal = Math.floor(Number(result.selectedChild.invoice?.balance ?? 0));
+        setPayAmount(bal > 0 ? String(bal) : '');
+      }
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load the parent portal.');
     } finally {
@@ -73,6 +90,44 @@ export default function ParentPortalPage() {
       late: records.filter((record) => record.status === 'late').length,
     };
   }, [data.selectedChild?.attendance]);
+
+  function copyValue(label: string, value: string) {
+    void navigator.clipboard?.writeText(value);
+    setCopiedField(label);
+    setTimeout(() => setCopiedField(''), 2000);
+  }
+
+  async function sendParentStkPrompt(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!data.selectedChild) return;
+    setPayBusy(true);
+    setError('');
+    setNotice('');
+    const parsedAmount = payAmount.trim() ? Math.floor(Number(payAmount)) : undefined;
+    try {
+      const response = await fetch('/api/payments/stk-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audience: 'parent',
+          learnerId: data.selectedChild.id,
+          phone: payPhone.trim(),
+          ...(parsedAmount && Number.isFinite(parsedAmount) ? { amount: parsedAmount } : {}),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not send M-Pesa payment prompt.');
+      setNotice(
+        parsedAmount
+          ? `M-Pesa prompt for Ksh ${parsedAmount.toLocaleString('en-KE')} sent to ${payPhone}. Enter your M-Pesa PIN on your phone.`
+          : `M-Pesa prompt sent to ${payPhone}. Enter your M-Pesa PIN on your phone.`,
+      );
+    } catch (payError: unknown) {
+      setError(payError instanceof Error ? payError.message : 'Could not send M-Pesa payment prompt.');
+    } finally {
+      setPayBusy(false);
+    }
+  }
 
   async function requestPickupCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -101,6 +156,9 @@ export default function ParentPortalPage() {
       setPickupBusy(false);
     }
   }
+
+  const collectionMode = data.selectedChild?.mpesa?.mpesa_collection_mode ?? 'managed';
+  const balanceDue = Math.floor(Number(data.selectedChild?.invoice?.balance ?? 0));
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6">
@@ -168,13 +226,119 @@ export default function ParentPortalPage() {
 
             <div className="mt-5 grid gap-5 lg:grid-cols-2 print:block">
               <section className="print:hidden rounded-xl border border-slate-200 bg-white p-5">
-                <h2 className="font-bold text-[#0F172A]">Fee payments</h2>
-                {data.selectedChild.mpesa?.mpesa_shortcode && (
-                  <p className="mt-2 text-sm text-slate-600">
-                    Pay via M-Pesa {data.selectedChild.mpesa.mpesa_business_type}: <strong>{data.selectedChild.mpesa.mpesa_shortcode}</strong> · Account/reference: <strong>{data.selectedChild.admissionNumber}</strong>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-bold text-[#0F172A]">Fee payments</h2>
+                  <span className="text-xs text-slate-500">
+                    Billed {money(data.selectedChild.invoice?.billed_amount)} · Paid {money(data.selectedChild.invoice?.paid_amount)}
+                  </span>
+                </div>
+
+                {balanceDue > 0 && collectionMode !== 'bank_instructions' && (
+                  <form onSubmit={sendParentStkPrompt} className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#065F46]">
+                      <Smartphone size={15} />
+                      <span>PAY NOW WITH M-PESA EXPRESS</span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Enter your M-Pesa phone number and any amount up to {money(balanceDue)}. You will get an M-Pesa PIN prompt immediately.
+                    </p>
+                    <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        required
+                        placeholder="+254 7XX XXX XXX"
+                        value={payPhone}
+                        onChange={(event) => setPayPhone(event.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]"
+                      />
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={balanceDue}
+                        step={1}
+                        required
+                        placeholder="Amount (KES)"
+                        value={payAmount}
+                        onChange={(event) => setPayAmount(event.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={payBusy}
+                      className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#054d39] disabled:opacity-60"
+                    >
+                      {payBusy && <LoaderCircle size={15} className="animate-spin" />}
+                      {payBusy ? 'Sending M-Pesa prompt…' : `Pay ${payAmount ? money(payAmount) : money(balanceDue)} via M-Pesa`}
+                    </button>
+                  </form>
+                )}
+
+                {data.selectedChild.mpesa?.bank_name && data.selectedChild.mpesa?.bank_account_number && (
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                      <Building2 size={15} />
+                      <span>{collectionMode === 'bank_instructions' ? 'SCHOOL BANK / PAYBILL PAYMENT DETAILS' : 'ALTERNATIVE BANK / PAYBILL DETAILS'}</span>
+                    </div>
+                    <dl className="mt-2.5 space-y-1.5 text-xs">
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Bank:</dt>
+                        <dd className="font-semibold text-slate-900">
+                          {data.selectedChild.mpesa.bank_name}{data.selectedChild.mpesa.bank_branch ? ` (${data.selectedChild.mpesa.bank_branch})` : ''}
+                        </dd>
+                      </div>
+                      {data.selectedChild.mpesa.bank_account_name && (
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-slate-500">Account name:</dt>
+                          <dd className="font-semibold text-slate-900">{data.selectedChild.mpesa.bank_account_name}</dd>
+                        </div>
+                      )}
+                      {data.selectedChild.mpesa.bank_paybill && (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-500">M-Pesa Paybill:</dt>
+                          <dd className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                            <span>{data.selectedChild.mpesa.bank_paybill}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyValue('paybill', data.selectedChild!.mpesa!.bank_paybill!)}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-700"
+                            >
+                              {copiedField === 'paybill' ? <Check size={11} /> : <Copy size={11} />}
+                              {copiedField === 'paybill' ? 'Copied' : 'Copy'}
+                            </button>
+                          </dd>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-slate-500">Account number:</dt>
+                        <dd className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                          <span>{data.selectedChild.mpesa.bank_account_number}</span>
+                          <button
+                            type="button"
+                            onClick={() => copyValue('account', data.selectedChild!.mpesa!.bank_account_number!)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-700"
+                          >
+                            {copiedField === 'account' ? <Check size={11} /> : <Copy size={11} />}
+                            {copiedField === 'account' ? 'Copied' : 'Copy'}
+                          </button>
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Reference:</dt>
+                        <dd className="font-semibold text-slate-900">{data.selectedChild.admissionNumber}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
+                {data.selectedChild.mpesa?.mpesa_shortcode && collectionMode === 'custom_daraja' && (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Manual M-Pesa {data.selectedChild.mpesa.mpesa_business_type}: <strong>{data.selectedChild.mpesa.mpesa_shortcode}</strong> · Reference: <strong>{data.selectedChild.admissionNumber}</strong>
                   </p>
                 )}
-                <p className="mt-2 text-xs text-slate-500">Billed {money(data.selectedChild.invoice?.billed_amount)} · Paid {money(data.selectedChild.invoice?.paid_amount)}</p>
+
                 <ul className="mt-4 divide-y divide-slate-100">
                   {data.selectedChild.payments.map((payment) => (
                     <li key={payment.trans_id} className="flex justify-between gap-3 py-2 text-sm">

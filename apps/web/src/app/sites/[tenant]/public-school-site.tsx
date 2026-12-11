@@ -24,7 +24,7 @@ import {
   type WebsiteConfig,
   type WebsiteGalleryItem,
 } from '../../../lib/website-schema';
-import { PublicFeePaymentWidget } from './public-fee-payment-widget';
+import { PublicFeePaymentWidget, type PublicCollectionDetails } from './public-fee-payment-widget';
 
 const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke';
 const portalLoginHref = rootDomain === 'localhost' ? '/login' : `https://${rootDomain}/login`;
@@ -48,6 +48,7 @@ interface PublicSchool {
   canUseMpesa: boolean;
   canUseTransport: boolean;
   admissionNumber: string;
+  collection?: PublicCollectionDetails;
 }
 
 function safeHttpsUrl(value: string) {
@@ -376,7 +377,7 @@ export function PublicSchoolSite({ school }: { school: PublicSchool }) {
               {mapsEmbed && <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><iframe title={`${school.name} location map`} src={mapsEmbed} loading="lazy" referrerPolicy="no-referrer-when-downgrade" className="h-64 w-full border-0" /></div>}
             </aside>
           </div>
-          {school.canUseMpesa && school.sections.fee_downloads !== false && <div id="fees" className="mx-auto mt-12 max-w-xl"><PublicFeePaymentWidget schoolSlug={school.slug} primaryColor={theme.primary} defaultAdmissionNumber={school.admissionNumber || undefined} /></div>}
+          {school.canUseMpesa && school.sections.fee_downloads !== false && <div id="fees" className="mx-auto mt-12 max-w-xl"><PublicFeePaymentWidget schoolSlug={school.slug} primaryColor={theme.primary} defaultAdmissionNumber={school.admissionNumber || undefined} collection={school.collection} /></div>}
         </div>
       </section>
 

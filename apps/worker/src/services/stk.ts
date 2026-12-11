@@ -15,6 +15,7 @@ export async function initiateSchoolStkPush(input: {
   schoolId: string;
   invoiceId: string;
   phone: string;
+  amount?: number;
   requestIp: string;
 }) {
   const phoneE164 = normalizeKenyanPhone(input.phone);
@@ -53,9 +54,13 @@ export async function initiateSchoolStkPush(input: {
     throw new Error('M-Pesa fee payment prompts require an active Growth or Enterprise subscription.');
   }
 
-  const amount = Number(invoice.balance);
-  if (!Number.isSafeInteger(amount) || amount < 1) {
+  const balance = Math.floor(Number(invoice.balance));
+  if (!Number.isSafeInteger(balance) || balance < 1) {
     throw new Error('This invoice has no whole-KES balance available for M-Pesa Express.');
+  }
+  const amount = input.amount !== undefined ? Math.floor(Number(input.amount)) : balance;
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > balance) {
+    throw new Error(`Enter a whole-KES amount between Ksh 1 and the current balance of Ksh ${balance.toLocaleString('en-KE')}.`);
   }
 
   const [learnerResult, gatewayResult] = await Promise.all([
