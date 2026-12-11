@@ -68,7 +68,7 @@ export async function initiateSchoolStkPush(input: {
       .maybeSingle(),
     supabase
       .from('school_gateways')
-      .select('school_id, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret')
+      .select('school_id, mpesa_collection_mode, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret')
       .eq('school_id', input.schoolId)
       .maybeSingle(),
   ]);
@@ -76,13 +76,37 @@ export async function initiateSchoolStkPush(input: {
     throw new Error('Could not load learner or M-Pesa gateway settings.');
   }
   if (!learnerResult.data) throw new Error('The learner for this invoice is unavailable.');
-  if (!gatewayResult.data) throw new Error('Configure M-Pesa gateway credentials before sending a payment prompt.');
-
-  const gateway: SchoolGateway = {
-    ...gatewayResult.data,
-    mpesa_env: gatewayResult.data.mpesa_env === 'production' ? 'production' : 'sandbox',
-    mpesa_business_type: gatewayResult.data.mpesa_business_type === 'till' ? 'till' : 'paybill',
-  };
+  if (gatewayResult.data?.mpesa_collection_mode === 'bank_instructions') {
+    throw new Error('This school collects fees via bank Paybill/deposit instructions rather than STK push.');
+  }
+  const hasCustomGateway = Boolean(
+    gatewayResult.data?.mpesa_shortcode &&
+    gatewayResult.data?.mpesa_passkey &&
+    gatewayResult.data?.mpesa_consumer_key &&
+    gatewayResult.data?.mpesa_consumer_secret
+  );
+  const useManagedMaster = !hasCustomGateway && (!gatewayResult.data || gatewayResult.data.mpesa_collection_mode === 'managed');
+  if (!hasCustomGateway && !useManagedMaster) {
+    throw new Error('Configure M-Pesa gateway credentials before sending a payment prompt.');
+  }
+  const masterEnv = process.env.DARAJA_ENV === 'production' ? 'production' : 'sandbox';
+  const masterBizType = process.env.DARAJA_BUSINESS_TYPE === 'till' ? 'till' : 'paybill';
+  const gateway: SchoolGateway = hasCustomGateway && gatewayResult.data
+    ? {
+        ...gatewayResult.data,
+        mpesa_env: gatewayResult.data.mpesa_env === 'production' ? 'production' : 'sandbox',
+        mpesa_business_type: gatewayResult.data.mpesa_business_type === 'till' ? 'till' : 'paybill',
+      }
+    : {
+        school_id: input.schoolId,
+        mpesa_env: masterEnv,
+        mpesa_business_type: masterBizType,
+        mpesa_shortcode: process.env.DARAJA_SHORTCODE ?? null,
+        mpesa_store_number: process.env.DARAJA_STORE_NUMBER ?? null,
+        mpesa_passkey: process.env.DARAJA_PASSKEY ?? null,
+        mpesa_consumer_key: process.env.DARAJA_CONSUMER_KEY ?? null,
+        mpesa_consumer_secret: process.env.DARAJA_CONSUMER_SECRET ?? null,
+      };
   const phoneHash = createHash('sha256').update(phoneE164).digest('hex');
   const cooldownKey = `stk:cooldown:${input.schoolId}:${invoice.id}:${phoneHash}`;
   const cooldownToken = randomUUID();

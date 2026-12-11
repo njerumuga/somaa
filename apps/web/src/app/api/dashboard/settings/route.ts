@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 
 const gatewaySchema = z.object({
+  mpesaCollectionMode: z.enum(['managed', 'bank_instructions', 'custom_daraja']).default('managed'),
   mpesaEnv: z.enum(['sandbox', 'production']).default('sandbox'),
   mpesaBusinessType: z.enum(['paybill', 'till']).default('paybill'),
   mpesaShortcode: z.string().trim().regex(/^$|^[0-9]{5,8}$/, 'M-Pesa shortcode must be 5 to 8 digits.').optional().default(''),
@@ -28,12 +29,18 @@ const gatewaySchema = z.object({
   ];
   const hasAnyMpesa = mpesaFields.some(Boolean);
   const hasAllMpesa = mpesaFields.every(Boolean);
-  if (hasAnyMpesa && !hasAllMpesa) {
+  if (gateway.mpesaCollectionMode === 'custom_daraja' && !hasAllMpesa) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Complete all Safaricom Daraja fields (shortcode, passkey, consumer key, and secret) for Custom Daraja mode.',
+    });
+  } else if (hasAnyMpesa && !hasAllMpesa) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: 'Complete all Safaricom Daraja fields (shortcode, passkey, consumer key, and secret), or leave them all blank.',
     });
   }
+
   const hasAnyBank = Boolean(
     gateway.bankName || gateway.bankBranch || gateway.bankPaybill || gateway.bankAccountNumber || gateway.bankAccountName,
   );
@@ -43,12 +50,21 @@ const gatewaySchema = z.object({
       message: 'Enter both the school bank name and bank account number.',
     });
   }
-  if (!hasAllMpesa && !hasAnyBank) {
+
+  if (gateway.mpesaCollectionMode === 'managed' && (!gateway.bankName || !gateway.bankAccountNumber)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'Configure either Safaricom Daraja credentials or a school bank account.',
+      message: 'Enter the school bank name and account number where Somaa should settle collected fees.',
     });
   }
+
+  if (gateway.mpesaCollectionMode === 'bank_instructions' && (!gateway.bankName || !gateway.bankAccountNumber)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Enter the school bank name and account number to display payment instructions to parents.',
+    });
+  }
+
   if (Boolean(gateway.atUsername) !== Boolean(gateway.atApiKey)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
@@ -71,7 +87,7 @@ export async function GET() {
 
   const { data, error } = await createSupabaseAdminClient()
     .from('school_gateways')
-    .select('mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name, at_username, at_api_key, at_sender_id')
+    .select('mpesa_collection_mode, mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name, at_username, at_api_key, at_sender_id')
     .eq('school_id', staff.schoolId)
     .maybeSingle();
   if (error) {
@@ -79,8 +95,12 @@ export async function GET() {
     return NextResponse.json({ error: 'Could not load gateway settings.' }, { status: 500 });
   }
 
+  const inferredMode = data?.mpesa_collection_mode
+    ?? (data?.mpesa_shortcode && data?.mpesa_consumer_key ? 'custom_daraja' : 'managed');
+
   return NextResponse.json({
     settings: {
+      mpesa_collection_mode: inferredMode,
       mpesa_env: data?.mpesa_env ?? 'sandbox',
       mpesa_business_type: data?.mpesa_business_type ?? 'paybill',
       mpesa_shortcode: data?.mpesa_shortcode ?? '',
@@ -125,6 +145,7 @@ export async function PUT(request: Request) {
     .upsert(
       {
         school_id: staff.schoolId,
+        mpesa_collection_mode: parsed.data.mpesaCollectionMode,
         mpesa_env: parsed.data.mpesaEnv,
         mpesa_business_type: parsed.data.mpesaBusinessType,
         mpesa_shortcode: parsed.data.mpesaShortcode || null,
