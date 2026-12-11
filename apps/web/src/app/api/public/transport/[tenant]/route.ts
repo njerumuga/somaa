@@ -10,7 +10,7 @@ import {
   hashTransportSessionToken,
 } from '../../../../../lib/otp';
 import { enforceRateLimit } from '../../../../../lib/redis';
-import { requestWorker, workerError } from '../../../../../lib/worker-client';
+import { deliverOneTimeCode } from '../../../../../lib/otp-delivery';
 
 const memoryRateBuckets = new Map<string, number[]>();
 
@@ -99,73 +99,6 @@ async function getGuardianSession(_request: Request, schoolId: string) {
 
 function rateLimitHash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
-}
-
-async function queueOtpSms(input: {
-  schoolId: string;
-  phone: string;
-  purpose: 'transport_access' | 'gate_pickup';
-  dedupeKey: string;
-  message: string;
-  otp: string;
-}): Promise<{ deliveredViaWorker: boolean }> {
-  const atApiKey = process.env.AT_API_KEY?.trim();
-  const atUsername = process.env.AT_USERNAME?.trim();
-  const atSenderId = process.env.AT_SENDER_ID?.trim();
-
-  if (atApiKey && atUsername) {
-    const endpoint =
-      atUsername === 'sandbox'
-        ? 'https://api.sandbox.africastalking.com/version1/messaging'
-        : 'https://api.africastalking.com/version1/messaging';
-
-    const params = new URLSearchParams({
-      username: atUsername,
-      to: input.phone,
-      message: input.message,
-    });
-    if (atSenderId) params.set('from', atSenderId);
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-        apiKey: atApiKey,
-      },
-      body: params.toString(),
-    });
-
-    const data = await response.json().catch(() => null);
-    const recipientStatus = data?.SMSMessageData?.Recipients?.[0]?.status;
-    if (response.ok && (!recipientStatus || ['Success', 'Sent', 'Queued'].includes(recipientStatus))) {
-      return { deliveredViaWorker: true };
-    }
-    console.warn(
-      `[Transport OTP AT fallback] ${data?.SMSMessageData?.Message ?? recipientStatus ?? `HTTP ${response.status}`}`,
-    );
-  }
-
-  const hasWorker = Boolean(
-    process.env.WORKER_INTERNAL_URL?.trim() && process.env.WORKER_INTERNAL_TOKEN?.trim(),
-  );
-  if (hasWorker) {
-    try {
-      const result = await requestWorker('/internal/sms/one-time', {
-        schoolId: input.schoolId,
-        recipientPhone: input.phone,
-        purpose: input.purpose,
-        dedupeKey: input.dedupeKey,
-        message: input.message,
-      });
-      if (result.ok) return { deliveredViaWorker: true };
-      console.warn(`[Transport OTP worker fallback] ${workerError(result.body)}`);
-    } catch (err: unknown) {
-      console.warn(`[Transport OTP worker fallback] ${err instanceof Error ? err.message : 'worker unreachable'}`);
-    }
-  }
-  console.info(`[Transport OTP fallback] ${input.purpose} for ${input.phone}: ${input.otp}`);
-  return { deliveredViaWorker: false };
 }
 
 export async function GET(
@@ -327,6 +260,7 @@ export async function POST(
     }
 
     let previewOtp: string | undefined;
+    let deliveryChannel: 'whatsapp' | 'sms' | 'preview' = 'preview';
     if (guardian) {
       let otp: string;
       let otpHash: string;
@@ -352,7 +286,7 @@ export async function POST(
       }
 
       try {
-        const delivery = await queueOtpSms({
+        const delivery = await deliverOneTimeCode({
           schoolId: school.id,
           phone,
           purpose: 'transport_access',
@@ -360,7 +294,8 @@ export async function POST(
           message: `${school.name}: Your live transport verification code is ${otp}. It expires in 5 minutes. Do not share it.`,
           otp,
         });
-        if (!delivery.deliveredViaWorker) {
+        deliveryChannel = delivery.channel;
+        if (!delivery.delivered) {
           previewOtp = otp;
         }
       } catch (error: unknown) {
@@ -376,7 +311,11 @@ export async function POST(
 
     return NextResponse.json({
       challengeId,
-      message: 'If this number is registered with the school, a verification code has been sent.',
+      channel: deliveryChannel,
+      message:
+        deliveryChannel === 'whatsapp'
+          ? 'If this number is registered with the school, a verification code has been sent via WhatsApp.'
+          : 'If this number is registered with the school, a verification code has been sent.',
       ...(previewOtp ? { previewOtp } : {}),
     }, { status: 202 });
   }
@@ -506,8 +445,9 @@ export async function POST(
     return NextResponse.json({ error: 'The registered guardian phone number is invalid.' }, { status: 400 });
   }
   let previewPickupOtp: string | undefined;
+  let pickupChannel: 'whatsapp' | 'sms' | 'preview' = 'preview';
   try {
-    const delivery = await queueOtpSms({
+    const delivery = await deliverOneTimeCode({
       schoolId: school.id,
       phone: recipientPhone,
       purpose: 'gate_pickup',
@@ -515,7 +455,8 @@ export async function POST(
       message: `${school.name}: Pickup code ${otp} for ${learner.first_name} ${learner.last_name}. Collector: ${parsed.data.collectorName}. Expires in 15 minutes. Do not share except at the school gate.`,
       otp,
     });
-    if (!delivery.deliveredViaWorker) {
+    pickupChannel = delivery.channel;
+    if (!delivery.delivered) {
       previewPickupOtp = otp;
     }
   } catch (error: unknown) {
@@ -525,7 +466,12 @@ export async function POST(
   }
   return NextResponse.json({
     created: true,
+    channel: pickupChannel,
+    pickupCode: otp,
     learnerName: `${learner.first_name} ${learner.last_name}`,
+    admissionNumber: learner.admission_number,
+    collectorName: parsed.data.collectorName,
+    collectorPhone,
     expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     ...(previewPickupOtp ? { previewOtp: previewPickupOtp } : {}),
   }, { status: 201 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { MapPin, ShieldCheck } from 'lucide-react';
+import { MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
 
 interface LiveRoute {
   id: string;
@@ -28,6 +28,15 @@ interface PortalData {
   learners: Learner[];
 }
 
+interface IssuedPickup {
+  pickupCode: string;
+  learnerName: string;
+  admissionNumber: string;
+  collectorName: string;
+  collectorPhone: string;
+  expiresAt: string;
+}
+
 const fieldClass =
   'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
@@ -37,6 +46,19 @@ function formatPing(value: string) {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(value));
+}
+
+function buildCollectorWhatsAppUrl(schoolName: string, pickup: IssuedPickup): string {
+  const digits = pickup.collectorPhone.replace(/\D/g, '');
+  const text = [
+    `*${schoolName} — Gate Pickup Pass*`,
+    `Learner: ${pickup.learnerName} (${pickup.admissionNumber})`,
+    `Authorized Collector: ${pickup.collectorName}`,
+    `Pickup Code: *${pickup.pickupCode}*`,
+    `Valid until: ${formatPing(pickup.expiresAt)}`,
+    `Present this code and your ID at the school gate.`,
+  ].join('\n');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
 export function GuardianTransportPortal({
@@ -53,7 +75,7 @@ export function GuardianTransportPortal({
   const [learnerId, setLearnerId] = useState('');
   const [collectorName, setCollectorName] = useState('');
   const [collectorPhone, setCollectorPhone] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [issuedPickup, setIssuedPickup] = useState<IssuedPickup | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -119,7 +141,19 @@ export function GuardianTransportPortal({
         await loadPortal();
         setNotice('Guardian phone verified. Live routes will refresh automatically.');
       } else {
-        setNotice(result.previewOtp ? `${successMessage} (Test Pickup OTP: ${result.previewOtp})` : successMessage);
+        const channelLabel = result.channel === 'whatsapp' ? 'via WhatsApp' : 'to your registered guardian number';
+        const baseMsg = `Pickup code sent ${channelLabel}. It expires in 15 minutes.`;
+        setNotice(result.previewOtp ? `${baseMsg} (Test Pickup OTP: ${result.previewOtp})` : (successMessage || baseMsg));
+        if (result.pickupCode) {
+          setIssuedPickup({
+            pickupCode: result.pickupCode,
+            learnerName: result.learnerName,
+            admissionNumber: result.admissionNumber,
+            collectorName: result.collectorName,
+            collectorPhone: result.collectorPhone,
+            expiresAt: result.expiresAt,
+          });
+        }
       }
       return true;
     } catch (submitError: unknown) {
@@ -142,12 +176,13 @@ export function GuardianTransportPortal({
 
   function createPickup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setIssuedPickup(null);
     void submit({
       action: 'create-pickup',
       learnerId,
       collectorName,
       collectorPhone,
-    }, 'Pickup code sent to your registered guardian number. It expires in 15 minutes.')
+    }, '')
       .then((created) => {
         if (created) {
           setCollectorName('');
@@ -171,6 +206,7 @@ export function GuardianTransportPortal({
       setPortal(null);
       setChallengeId('');
       setCode('');
+      setIssuedPickup(null);
       setNotice('You have signed out of the guardian transport portal.');
     } catch (signOutError: unknown) {
       setError(signOutError instanceof Error ? signOutError.message : 'Could not sign out.');
@@ -203,6 +239,7 @@ export function GuardianTransportPortal({
         {!portal && !challengeId && (
           <form onSubmit={requestCode} className="mt-7 max-w-xl rounded-xl border border-slate-200 bg-white p-5 sm:p-7">
             <h2 className="font-bold text-[#0F172A]">Verify your guardian phone</h2>
+            <p className="mt-1 text-xs text-slate-500">We&apos;ll send a 6-digit code via WhatsApp (with automatic SMS fallback).</p>
             <label className="mt-4 block text-sm font-medium text-slate-700">
               Registered Kenyan mobile number
               <input
@@ -297,7 +334,33 @@ export function GuardianTransportPortal({
 
             <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-7">
               <h2 className="font-bold text-[#0F172A]">Authorize a learner pickup</h2>
-              <p className="mt-1 text-sm text-slate-500">A six-digit code will be sent to your registered guardian phone and expires in 15 minutes.</p>
+              <p className="mt-1 text-sm text-slate-500">A six-digit code will be sent via WhatsApp or SMS and expires in 15 minutes.</p>
+
+              {issuedPickup && (
+                <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">Active Gate Pickup Pass</p>
+                      <p className="mt-1 text-lg font-extrabold tracking-widest text-[#0F172A]">
+                        Code: {issuedPickup.pickupCode}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-700">
+                        {issuedPickup.learnerName} ({issuedPickup.admissionNumber}) · Collector: <strong>{issuedPickup.collectorName}</strong> ({issuedPickup.collectorPhone})
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">Expires at {formatPing(issuedPickup.expiresAt)}</p>
+                    </div>
+                    <a
+                      href={buildCollectorWhatsAppUrl(schoolName, issuedPickup)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5d]"
+                    >
+                      <MessageCircle size={17} /> Send to Collector via WhatsApp
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {portal.learners.length ? (
                 <form onSubmit={createPickup} className="mt-4 grid gap-4 md:grid-cols-2">
                   <label className="text-sm font-medium text-slate-700">
