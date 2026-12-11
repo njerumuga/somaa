@@ -106,3 +106,40 @@ export async function PATCH(request: Request) {
   }
   return NextResponse.json({ resolved: true, invoice: Array.isArray(data) ? data[0] : null });
 }
+
+const dismissSchema = z.object({
+  paymentId: z.string().uuid(),
+});
+
+export async function DELETE(request: Request) {
+  const staff = await getStaffContext(['admin', 'bursar'], 'mpesa_reconciliation');
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+  }
+  const parsed = dismissSchema.safeParse(payload);
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Choose an unmatched receipt to dismiss.' }, { status: 400 });
+  }
+
+  const { error } = await createSupabaseAdminClient()
+    .from('fee_payments')
+    .delete()
+    .eq('id', parsed.data.paymentId)
+    .eq('school_id', staff.schoolId)
+    .eq('reconciled', false)
+    .is('invoice_id', null);
+
+  if (error) {
+    console.error('Suspense payment dismissal failed:', error.message);
+    return NextResponse.json({ error: 'Could not dismiss this receipt.' }, { status: 400 });
+  }
+
+  return NextResponse.json({ dismissed: true });
+}

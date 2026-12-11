@@ -52,6 +52,11 @@ export default function ParentPortalPage() {
   const [payAmount, setPayAmount] = useState('');
   const [payBusy, setPayBusy] = useState(false);
   const [copiedField, setCopiedField] = useState('');
+  const [showBankProof, setShowBankProof] = useState(false);
+  const [bankAmount, setBankAmount] = useState('');
+  const [bankRef, setBankRef] = useState('');
+  const [bankPayerName, setBankPayerName] = useState('');
+  const [bankBusy, setBankBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pickupBusy, setPickupBusy] = useState(false);
   const [error, setError] = useState('');
@@ -95,6 +100,37 @@ export default function ParentPortalPage() {
     void navigator.clipboard?.writeText(value);
     setCopiedField(label);
     setTimeout(() => setCopiedField(''), 2000);
+  }
+
+  async function submitParentBankProof(event: FormEvent) {
+    event.preventDefault();
+    if (!data.selectedChild) return;
+    setBankBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/payments/bank-proof', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audience: 'parent',
+          learnerId: data.selectedChild.id,
+          amount: Math.floor(Number(bankAmount)),
+          reference: bankRef.trim(),
+          payerName: bankPayerName.trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not submit bank receipt.');
+      setNotice('Bank receipt submitted! Once the bursar confirms the credit, your balance and next-term credit update automatically.');
+      setBankAmount('');
+      setBankRef('');
+      setShowBankProof(false);
+    } catch (submitError: unknown) {
+      setError(submitError instanceof Error ? submitError.message : 'Could not submit bank receipt.');
+    } finally {
+      setBankBusy(false);
+    }
   }
 
   async function sendParentStkPrompt(event: React.FormEvent<HTMLFormElement>) {
@@ -207,8 +243,14 @@ export default function ParentPortalPage() {
             <div className="mt-5 grid gap-4 md:grid-cols-3">
               <section className="print:hidden rounded-xl border border-slate-200 bg-white p-5">
                 <Wallet className="text-[#065F46]" size={20} />
-                <p className="mt-3 text-sm text-slate-500">Current term balance</p>
-                <p className="mt-1 text-2xl font-bold text-[#0F172A]">{money(data.selectedChild.invoice?.balance)}</p>
+                <p className="mt-3 text-sm text-slate-500">
+                  {Number(data.selectedChild.invoice?.balance ?? 0) < 0 ? 'Available credit' : 'Current term balance'}
+                </p>
+                <p className={`mt-1 text-2xl font-bold ${Number(data.selectedChild.invoice?.balance ?? 0) < 0 ? 'text-[#065F46]' : 'text-[#0F172A]'}`}>
+                  {Number(data.selectedChild.invoice?.balance ?? 0) < 0
+                    ? `${money(Math.abs(Number(data.selectedChild.invoice?.balance ?? 0)))} credit`
+                    : money(data.selectedChild.invoice?.balance)}
+                </p>
                 <p className="mt-1 text-xs text-slate-500">{data.selectedChild.term ?? 'No current term fee invoice'}</p>
               </section>
               <section className="print:hidden rounded-xl border border-slate-200 bg-white p-5">
@@ -330,6 +372,69 @@ export default function ParentPortalPage() {
                         <dd className="font-semibold text-slate-900">{data.selectedChild.admissionNumber}</dd>
                       </div>
                     </dl>
+                    {collectionMode === 'bank_instructions' && (
+                      <div className="mt-3 border-t border-slate-200 pt-3">
+                        {!showBankProof ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowBankProof(true)}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#065F46] px-3 py-2 text-xs font-semibold text-white hover:bg-[#054d39]"
+                          >
+                            <FileCheck2 size={14} />
+                            Already Paid? Submit Bank / Paybill Receipt
+                          </button>
+                        ) : (
+                          <form onSubmit={submitParentBankProof} className="space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-slate-900">Submit Payment Reference</span>
+                              <button type="button" onClick={() => setShowBankProof(false)} className="text-[11px] font-medium text-slate-500 hover:text-slate-700">
+                                Cancel
+                              </button>
+                            </div>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={2500000}
+                                step={1}
+                                required
+                                placeholder="Amount paid (KES)"
+                                value={bankAmount}
+                                onChange={(event) => setBankAmount(event.target.value)}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#065F46]"
+                              />
+                              <input
+                                type="text"
+                                required
+                                maxLength={64}
+                                placeholder="M-Pesa / Bank ref code"
+                                value={bankRef}
+                                onChange={(event) => setBankRef(event.target.value)}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs uppercase outline-none focus:border-[#065F46]"
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              required
+                              maxLength={120}
+                              placeholder="Payer full name"
+                              value={bankPayerName}
+                              onChange={(event) => setBankPayerName(event.target.value)}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#065F46]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={bankBusy}
+                              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#065F46] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                            >
+                              {bankBusy && <LoaderCircle size={14} className="animate-spin" />}
+                              {bankBusy ? 'Submitting…' : 'Submit Receipt for Verification'}
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 

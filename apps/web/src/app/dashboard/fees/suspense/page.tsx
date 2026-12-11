@@ -105,6 +105,27 @@ export default function MpesaSuspensePage() {
     }
   }
 
+  async function dismissPayment(payment: SuspensePayment) {
+    setResolvingId(payment.id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/fees/suspense', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId: payment.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not dismiss this receipt.');
+      setNotice(`${payment.trans_id} dismissed from suspense.`);
+      await loadSuspense();
+    } catch (dismissError: unknown) {
+      setError(dismissError instanceof Error ? dismissError.message : 'Could not dismiss this receipt.');
+    } finally {
+      setResolvingId('');
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -166,7 +187,7 @@ export default function MpesaSuspensePage() {
                       <option key={invoice.id} value={invoice.id}>
                         {invoice.learner
                           ? `${invoice.learner.admission_number} · ${invoice.learner.first_name} ${invoice.learner.last_name}`
-                          : 'Learner unavailable'} · Term ${invoice.term?.term_number ?? '?'} ${invoice.term?.academic_year ?? ''} · Balance ${kes(invoice.balance)}
+                          : 'Learner unavailable'} · Term {invoice.term?.term_number ?? '?'} {invoice.term?.academic_year ?? ''} · Balance {kes(invoice.balance)}
                       </option>
                     ))}
                   </select>
@@ -176,6 +197,14 @@ export default function MpesaSuspensePage() {
                     className="rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                   >
                     {resolvingId === payment.id ? 'Reconciling…' : 'Reconcile'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void dismissPayment(payment)}
+                    disabled={resolvingId === payment.id}
+                    className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                  >
+                    Reject
                   </button>
                 </div>
               </div>
