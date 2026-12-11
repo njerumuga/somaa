@@ -95,11 +95,11 @@ export async function GET() {
       .order('full_name'),
     supabase
       .from('staff_contracts')
-      .select('staff_id, basic_salary, house_allowance, transport_allowance, mpesa_phone, payout_method, kra_pin, nssf_number, shif_number, bank_name, bank_account')
+      .select('*')
       .eq('school_id', staff.schoolId),
     supabase
       .from('payroll_runs')
-      .select('id, month, year, status, payroll_mode, created_at, approved_at')
+      .select('*')
       .eq('school_id', staff.schoolId)
       .order('year', { ascending: false })
       .order('month', { ascending: false })
@@ -108,7 +108,7 @@ export async function GET() {
   const firstError = schoolResult.error ?? staffResult.error ?? contractsResult.error ?? runsResult.error;
   if (firstError) {
     console.error('Payroll workspace load failed:', firstError.message);
-    return NextResponse.json({ error: 'Could not load payroll records.' }, { status: 500 });
+    return NextResponse.json({ error: `Could not load payroll records: ${firstError.message}` }, { status: 500 });
   }
 
   const staffById = new Map((staffResult.data as StaffRow[]).map((person) => [person.id, person]));
@@ -132,7 +132,7 @@ export async function GET() {
   const { data: itemRows, error: itemsError } = runIds.length
     ? await supabase
         .from('payroll_items')
-        .select('id, run_id, staff_id, gross_pay, nssf, employer_nssf, shif, housing_levy, employer_housing_levy, paye, net_pay, mpesa_phone, payout_status, mpesa_receipt, paid_at')
+        .select('*')
         .eq('school_id', staff.schoolId)
         .in('run_id', runIds)
         .range(0, 19_999)
