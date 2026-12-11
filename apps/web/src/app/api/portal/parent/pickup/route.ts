@@ -6,7 +6,7 @@ import { createSupabaseAdminClient } from '../../../../../lib/supabase-admin';
 import { getPortalUser } from '../../../../../lib/portal-auth';
 import { enforceRateLimit } from '../../../../../lib/redis';
 import { generateSixDigitOtp, hashOneTimeCode } from '../../../../../lib/otp';
-import { requestWorker, workerError } from '../../../../../lib/worker-client';
+import { deliverOneTimeCode } from '../../../../../lib/otp-delivery';
 
 const pickupSchema = z.object({
   learnerId: z.string().uuid(),
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   const supabase = createSupabaseAdminClient();
   const { data: learner, error: learnerError } = await supabase
     .from('learners')
-    .select('id, school_id, first_name, last_name, guardian_id')
+    .select('id, school_id, admission_number, first_name, last_name, guardian_id')
     .eq('id', parsed.data.learnerId)
     .eq('guardian_user_id', portal.userId)
     .eq('status', 'active')
@@ -89,6 +89,7 @@ export async function POST(request: Request) {
   }
 
   const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
   const { error: expireError } = await supabase
     .from('gate_pickups')
     .update({ expires_at: now, attempts_remaining: 0 })
@@ -109,29 +110,46 @@ export async function POST(request: Request) {
     otp_hash: otpHash,
     collector_name: parsed.data.collectorName,
     collector_phone: collectorPhone,
-    expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+    expires_at: expiresAt,
   });
   if (insertError) {
     console.error('Parent pickup code creation failed:', insertError.message);
     return NextResponse.json({ error: 'Could not create a pickup code.' }, { status: 500 });
   }
 
+  let previewPickupOtp: string | undefined;
+  let pickupChannel: 'whatsapp' | 'sms' | 'preview' = 'preview';
   try {
-    const result = await requestWorker('/internal/sms/one-time', {
+    const delivery = await deliverOneTimeCode({
       schoolId: learner.school_id,
-      recipientPhone,
+      phone: recipientPhone,
       purpose: 'gate_pickup',
       dedupeKey: `gate-pickup:${pickupId}`,
       message: `${school.name}: Pickup code ${otp} for ${learner.first_name} ${learner.last_name}. Collector: ${parsed.data.collectorName}. Expires in 15 minutes. Do not share except at the school gate.`,
+      otp,
     });
-    if (!result.ok) throw new Error(workerError(result.body));
+    pickupChannel = delivery.channel;
+    if (!delivery.delivered) {
+      previewPickupOtp = otp;
+    }
   } catch (error: unknown) {
     await supabase.from('gate_pickups')
       .update({ expires_at: now, attempts_remaining: 0 })
       .eq('id', pickupId)
       .eq('school_id', learner.school_id);
-    console.error('Parent pickup SMS enqueue failed:', error instanceof Error ? error.message : 'unknown error');
+    console.error('Parent pickup OTP delivery failed:', error instanceof Error ? error.message : 'unknown error');
     return NextResponse.json({ error: 'Could not send the pickup code. Please try again.' }, { status: 503 });
   }
-  return NextResponse.json({ sent: true, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }, { status: 201 });
+
+  return NextResponse.json({
+    sent: true,
+    channel: pickupChannel,
+    pickupCode: otp,
+    learnerName: `${learner.first_name} ${learner.last_name}`,
+    admissionNumber: learner.admission_number,
+    collectorName: parsed.data.collectorName,
+    collectorPhone,
+    expiresAt,
+    ...(previewPickupOtp ? { previewOtp: previewPickupOtp } : {}),
+  }, { status: 201 });
 }

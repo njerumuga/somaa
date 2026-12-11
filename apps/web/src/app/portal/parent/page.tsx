@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { FileCheck2 } from 'lucide-react';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, CalendarCheck, Check, Copy, GraduationCap, LoaderCircle, Smartphone, Wallet } from 'lucide-react';
+import { Building2, CalendarCheck, Check, Copy, GraduationCap, LoaderCircle, MessageCircle, Smartphone, Wallet } from 'lucide-react';
 import { AssessmentHub } from '../../../components/portal/assessment-hub';
 
 interface ChildOption {
@@ -42,6 +42,33 @@ interface ParentData {
   };
 }
 
+interface IssuedParentPickup {
+  pickupCode: string;
+  learnerName: string;
+  admissionNumber: string;
+  collectorName: string;
+  collectorPhone: string;
+  expiresAt: string;
+}
+
+function buildCollectorWhatsAppUrl(schoolName: string, pickup: IssuedParentPickup): string {
+  const digits = pickup.collectorPhone.replace(/\D/g, '');
+  const formattedExpiry = new Intl.DateTimeFormat('en-KE', {
+    timeZone: 'Africa/Nairobi',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(pickup.expiresAt));
+  const text = [
+    `*${schoolName} — Gate Pickup Pass*`,
+    `Learner: ${pickup.learnerName} (${pickup.admissionNumber})`,
+    `Authorized Collector: ${pickup.collectorName}`,
+    `Pickup Code: *${pickup.pickupCode}*`,
+    `Valid until: ${formattedExpiry}`,
+    `Present this code and your ID at the school gate.`,
+  ].join('\n');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
 const money = (amount: number | string | null | undefined) =>
   new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(Number(amount ?? 0));
 
@@ -50,6 +77,7 @@ export default function ParentPortalPage() {
   const [selectedChildId, setSelectedChildId] = useState('');
   const [collectorName, setCollectorName] = useState('');
   const [collectorPhone, setCollectorPhone] = useState('');
+  const [issuedPickup, setIssuedPickup] = useState<IssuedParentPickup | null>(null);
   const [payPhone, setPayPhone] = useState('');
   const [payAmount, setPayAmount] = useState('');
   const [payBusy, setPayBusy] = useState(false);
@@ -173,6 +201,7 @@ export default function ParentPortalPage() {
     setPickupBusy(true);
     setError('');
     setNotice('');
+    setIssuedPickup(null);
     try {
       const response = await fetch('/api/portal/parent/pickup', {
         method: 'POST',
@@ -185,7 +214,19 @@ export default function ParentPortalPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not request a pickup code.');
-      setNotice(`Pickup code sent to the registered guardian phone. It expires at ${new Date(result.expiresAt).toLocaleTimeString('en-KE')}.`);
+      const channelLabel = result.channel === 'whatsapp' ? 'via WhatsApp' : 'to the registered guardian phone';
+      const baseMsg = `Pickup code sent ${channelLabel}. It expires at ${new Date(result.expiresAt).toLocaleTimeString('en-KE')}.`;
+      setNotice(result.previewOtp ? `${baseMsg} (Test Pickup OTP: ${result.previewOtp})` : baseMsg);
+      if (result.pickupCode) {
+        setIssuedPickup({
+          pickupCode: result.pickupCode,
+          learnerName: result.learnerName,
+          admissionNumber: result.admissionNumber,
+          collectorName: result.collectorName,
+          collectorPhone: result.collectorPhone,
+          expiresAt: result.expiresAt,
+        });
+      }
       setCollectorName('');
       setCollectorPhone('');
     } catch (pickupError: unknown) {
@@ -215,6 +256,7 @@ export default function ParentPortalPage() {
                 value={selectedChildId}
                 onChange={(event) => {
                   setSelectedChildId(event.target.value);
+                  setIssuedPickup(null);
                   void loadData(event.target.value);
                 }}
               >
@@ -496,7 +538,33 @@ export default function ParentPortalPage() {
               <h2 className="font-bold text-[#0F172A]">Gate pickup code</h2>
               {data.selectedChild.enterprise ? (
                 <>
-                  <p className="mt-1 text-sm text-slate-600">Request a one-time code. It will be sent to the registered guardian phone and expires after 15 minutes.</p>
+                  <p className="mt-1 text-sm text-slate-600">Request a one-time code. It will be sent via WhatsApp or SMS to the registered guardian phone and expires after 15 minutes.</p>
+                  {issuedPickup && (
+                    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">Active Gate Pickup Pass</p>
+                          <p className="mt-1 text-lg font-extrabold tracking-widest text-[#0F172A]">
+                            Code: {issuedPickup.pickupCode}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-700">
+                            {issuedPickup.learnerName} ({issuedPickup.admissionNumber}) · Collector: <strong>{issuedPickup.collectorName}</strong> ({issuedPickup.collectorPhone})
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Expires at {new Date(issuedPickup.expiresAt).toLocaleTimeString('en-KE')}
+                          </p>
+                        </div>
+                        <a
+                          href={buildCollectorWhatsAppUrl(data.selectedChild.school.name, issuedPickup)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5d]"
+                        >
+                          <MessageCircle size={17} /> Send to Collector via WhatsApp
+                        </a>
+                      </div>
+                    </div>
+                  )}
                   <form onSubmit={requestPickupCode} className="mt-4 grid gap-3 sm:grid-cols-3">
                     <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" required maxLength={120} placeholder="Collector full name" value={collectorName} onChange={(event) => setCollectorName(event.target.value)} />
                     <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" required type="tel" placeholder="Collector phone" value={collectorPhone} onChange={(event) => setCollectorPhone(event.target.value)} />
