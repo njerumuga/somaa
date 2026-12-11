@@ -138,12 +138,12 @@ async function queueOtpSms(input: {
 
     const data = await response.json().catch(() => null);
     const recipientStatus = data?.SMSMessageData?.Recipients?.[0]?.status;
-    if (!response.ok || (recipientStatus && !['Success', 'Sent', 'Queued'].includes(recipientStatus))) {
-      throw new Error(
-        data?.SMSMessageData?.Message ?? `Africa's Talking SMS failed (${response.status})`,
-      );
+    if (response.ok && (!recipientStatus || ['Success', 'Sent', 'Queued'].includes(recipientStatus))) {
+      return { deliveredViaWorker: true };
     }
-    return { deliveredViaWorker: true };
+    console.warn(
+      `[Transport OTP AT fallback] ${data?.SMSMessageData?.Message ?? recipientStatus ?? `HTTP ${response.status}`}`,
+    );
   }
 
   const hasWorker = Boolean(
