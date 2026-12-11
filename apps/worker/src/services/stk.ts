@@ -90,7 +90,10 @@ export async function initiateSchoolStkPush(input: {
     throw new Error('Configure M-Pesa gateway credentials before sending a payment prompt.');
   }
   const masterEnv = process.env.DARAJA_ENV === 'production' ? 'production' : 'sandbox';
-  const masterBizType = process.env.DARAJA_BUSINESS_TYPE === 'till' ? 'till' : 'paybill';
+  const hasMasterTill = Boolean(process.env.DARAJA_TILL_NUMBER?.trim()) || process.env.DARAJA_BUSINESS_TYPE === 'till' || process.env.DARAJA_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline';
+  const masterBizType = hasMasterTill ? 'till' : 'paybill';
+  const masterTillOrPaybill = (process.env.DARAJA_TILL_NUMBER?.trim() || process.env.DARAJA_SHORTCODE?.trim()) ?? null;
+  const masterStore = process.env.DARAJA_STORE_NUMBER?.trim() || (process.env.DARAJA_TILL_NUMBER?.trim() ? process.env.DARAJA_SHORTCODE?.trim() : null) || null;
   const gateway: SchoolGateway = hasCustomGateway && gatewayResult.data
     ? {
         ...gatewayResult.data,
@@ -101,8 +104,8 @@ export async function initiateSchoolStkPush(input: {
         school_id: input.schoolId,
         mpesa_env: masterEnv,
         mpesa_business_type: masterBizType,
-        mpesa_shortcode: process.env.DARAJA_SHORTCODE ?? null,
-        mpesa_store_number: process.env.DARAJA_STORE_NUMBER ?? null,
+        mpesa_shortcode: masterTillOrPaybill,
+        mpesa_store_number: masterStore,
         mpesa_passkey: process.env.DARAJA_PASSKEY ?? null,
         mpesa_consumer_key: process.env.DARAJA_CONSUMER_KEY ?? null,
         mpesa_consumer_secret: process.env.DARAJA_CONSUMER_SECRET ?? null,
