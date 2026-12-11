@@ -7,6 +7,7 @@ interface GatewaySettings {
   mpesa_env: 'sandbox' | 'production';
   mpesa_business_type: 'paybill' | 'till';
   mpesa_shortcode: string;
+  mpesa_store_number: string;
   mpesa_passkey: string;
   mpesa_consumer_key: string;
   mpesa_consumer_secret: string;
@@ -27,6 +28,7 @@ const emptySettings: GatewaySettings = {
   mpesa_env: 'sandbox',
   mpesa_business_type: 'paybill',
   mpesa_shortcode: '',
+  mpesa_store_number: '',
   mpesa_passkey: '',
   mpesa_consumer_key: '',
   mpesa_consumer_secret: '',
@@ -85,6 +87,7 @@ export default function SettingsPage() {
           mpesaEnv: settings.mpesa_env,
           mpesaBusinessType: settings.mpesa_business_type,
           mpesaShortcode: settings.mpesa_shortcode,
+          mpesaStoreNumber: settings.mpesa_store_number,
           mpesaPasskey: settings.mpesa_passkey,
           mpesaConsumerKey: settings.mpesa_consumer_key,
           mpesaConsumerSecret: settings.mpesa_consumer_secret,
@@ -160,9 +163,15 @@ export default function SettingsPage() {
                 </select>
               </label>
               <label className="text-sm font-medium text-slate-700">
-                Paybill / Till shortcode
-                <input className={fieldClass} value={settings.mpesa_shortcode} onChange={(event) => update('mpesa_shortcode', event.target.value)} inputMode="numeric" pattern="[0-9]{5,8}" maxLength={8} placeholder="e.g. 174379" />
+                Paybill / Till number
+                <input className={fieldClass} value={settings.mpesa_shortcode} onChange={(event) => update('mpesa_shortcode', event.target.value)} inputMode="numeric" pattern="[0-9]{5,8}" maxLength={8} placeholder="e.g. 1843058" />
               </label>
+              {settings.mpesa_business_type === 'till' && (
+                <label className="text-sm font-medium text-slate-700">
+                  Store / Head Office number <span className="font-normal text-slate-500">(Daraja shortcode)</span>
+                  <input className={fieldClass} value={settings.mpesa_store_number} onChange={(event) => update('mpesa_store_number', event.target.value)} inputMode="numeric" pattern="[0-9]{5,8}" maxLength={8} placeholder="e.g. 1374702" />
+                </label>
+              )}
               <label className="text-sm font-medium text-slate-700">
                 Passkey
                 <input className={fieldClass} type="password" autoComplete="new-password" value={settings.mpesa_passkey} onChange={(event) => update('mpesa_passkey', event.target.value)} />

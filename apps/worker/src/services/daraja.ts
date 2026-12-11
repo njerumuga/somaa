@@ -6,6 +6,7 @@ export interface SchoolGateway {
   mpesa_env: 'sandbox' | 'production';
   mpesa_business_type: 'paybill' | 'till';
   mpesa_shortcode: string | null;
+  mpesa_store_number?: string | null;
   mpesa_passkey: string | null;
   mpesa_consumer_key: string | null;
   mpesa_consumer_secret: string | null;
@@ -97,6 +98,7 @@ export async function initiateDarajaStkPush(
   },
 ): Promise<DarajaStkResponse> {
   const shortcode = requireGatewayValue(gateway.mpesa_shortcode, 'M-Pesa shortcode');
+  const headOfficeShortcode = gateway.mpesa_business_type === 'till' && gateway.mpesa_store_number?.trim() ? gateway.mpesa_store_number.trim() : shortcode;
   const passkey = requireGatewayValue(gateway.mpesa_passkey, 'M-Pesa passkey');
   const callbackBaseUrl = process.env.WORKER_PUBLIC_URL?.replace(/\/+$/, '');
   const webhookSecret = process.env.DARAJA_WEBHOOK_SECRET;
@@ -120,7 +122,7 @@ export async function initiateDarajaStkPush(
   }
 
   const timestamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-  const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+  const password = Buffer.from(`${headOfficeShortcode}${passkey}${timestamp}`).toString('base64');
   const accessToken = await getDarajaAccessToken(gateway, redis);
   const callbackUrl = new URL('/webhooks/mpesa/stk-callback', callbackBaseUrl);
   callbackUrl.searchParams.set('token', webhookSecret);
@@ -133,7 +135,7 @@ export async function initiateDarajaStkPush(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        BusinessShortCode: shortcode,
+        BusinessShortCode: headOfficeShortcode,
         Password: password,
         Timestamp: timestamp,
         TransactionType:

@@ -7,6 +7,7 @@ const gatewaySchema = z.object({
   mpesaEnv: z.enum(['sandbox', 'production']).default('sandbox'),
   mpesaBusinessType: z.enum(['paybill', 'till']).default('paybill'),
   mpesaShortcode: z.string().trim().regex(/^$|^[0-9]{5,8}$/, 'M-Pesa shortcode must be 5 to 8 digits.').optional().default(''),
+  mpesaStoreNumber: z.string().trim().regex(/^$|^[0-9]{5,8}$/, 'Store / Head Office number must be 5 to 8 digits.').optional().default(''),
   mpesaPasskey: z.string().trim().max(512).optional().default(''),
   mpesaConsumerKey: z.string().trim().max(512).optional().default(''),
   mpesaConsumerSecret: z.string().trim().max(512).optional().default(''),
@@ -70,7 +71,7 @@ export async function GET() {
 
   const { data, error } = await createSupabaseAdminClient()
     .from('school_gateways')
-    .select('mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name, at_username, at_api_key, at_sender_id')
+    .select('mpesa_env, mpesa_business_type, mpesa_shortcode, mpesa_store_number, mpesa_passkey, mpesa_consumer_key, mpesa_consumer_secret, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name, at_username, at_api_key, at_sender_id')
     .eq('school_id', staff.schoolId)
     .maybeSingle();
   if (error) {
@@ -83,6 +84,7 @@ export async function GET() {
       mpesa_env: data?.mpesa_env ?? 'sandbox',
       mpesa_business_type: data?.mpesa_business_type ?? 'paybill',
       mpesa_shortcode: data?.mpesa_shortcode ?? '',
+      mpesa_store_number: data?.mpesa_store_number ?? '',
       mpesa_passkey: data?.mpesa_passkey ?? '',
       mpesa_consumer_key: data?.mpesa_consumer_key ?? '',
       mpesa_consumer_secret: data?.mpesa_consumer_secret ?? '',
@@ -126,6 +128,7 @@ export async function PUT(request: Request) {
         mpesa_env: parsed.data.mpesaEnv,
         mpesa_business_type: parsed.data.mpesaBusinessType,
         mpesa_shortcode: parsed.data.mpesaShortcode || null,
+        mpesa_store_number: parsed.data.mpesaStoreNumber || null,
         mpesa_passkey: parsed.data.mpesaPasskey || null,
         mpesa_consumer_key: parsed.data.mpesaConsumerKey || null,
         mpesa_consumer_secret: parsed.data.mpesaConsumerSecret || null,
