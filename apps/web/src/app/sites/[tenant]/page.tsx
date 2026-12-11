@@ -9,6 +9,7 @@ import {
   type SubscriptionTier,
 } from '@somaa/shared';
 import { createPublicSupabaseClient } from '../../../lib/supabase';
+import { createSupabaseAdminClient } from '../../../lib/supabase-admin';
 import {
   normalizeWebsiteConfig,
   websiteConfigSchema,
@@ -182,8 +183,8 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
   const config = {
     ...school.website_config,
   };
-  const publicSupabase = createPublicSupabaseClient();
-  const { data: gatewayRow } = await publicSupabase
+  const adminSupabase = createSupabaseAdminClient();
+  const { data: gatewayRow } = await adminSupabase
     .from('school_gateways')
     .select('mpesa_collection_mode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
     .eq('school_id', school.id)

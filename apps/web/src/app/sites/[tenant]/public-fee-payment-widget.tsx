@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { Building2, Check, Copy, LoaderCircle, Smartphone } from 'lucide-react';
+import { Building2, Check, Copy, FileCheck2, LoaderCircle, Smartphone } from 'lucide-react';
 
 export interface PublicCollectionDetails {
   mode: 'managed' | 'bank_instructions' | 'custom_daraja';
@@ -27,6 +27,7 @@ export function PublicFeePaymentWidget({
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
   const [copiedField, setCopiedField] = useState('');
+  const [showProofForm, setShowProofForm] = useState(false);
 
   const mode = collection?.mode ?? 'managed';
   const hasBankDetails = Boolean(collection?.bankName && collection?.bankAccountNumber);
@@ -67,6 +68,40 @@ export function PublicFeePaymentWidget({
     } catch (submitError: unknown) {
       setError(true);
       setMessage(submitError instanceof Error ? submitError.message : 'Could not send the payment prompt.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submitBankProof(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setMessage('');
+    setError(false);
+    const formData = new FormData(event.currentTarget);
+    try {
+      const response = await fetch('/api/payments/bank-proof', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audience: 'public',
+          schoolSlug,
+          admissionNumber: String(formData.get('admission_number') ?? '').trim(),
+          amount: Number(formData.get('amount') ?? 0),
+          reference: String(formData.get('reference') ?? '').trim(),
+          payerName: String(formData.get('payer_name') ?? '').trim(),
+          payerPhone: String(formData.get('payer_phone') ?? '').trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not submit payment receipt.');
+      setMessage(
+        'Bank receipt submitted! Once the bursar confirms the bank credit, the learner fee balance and next-term credit update automatically.',
+      );
+      setShowProofForm(false);
+    } catch (submitError: unknown) {
+      setError(true);
+      setMessage(submitError instanceof Error ? submitError.message : 'Could not submit payment receipt.');
     } finally {
       setSubmitting(false);
     }
@@ -131,6 +166,104 @@ export function PublicFeePaymentWidget({
             <dd className="font-semibold text-slate-900">{defaultAdmissionNumber || 'Learner Admission Number'}</dd>
           </div>
         </dl>
+
+        {message && (
+          <p role={error ? 'alert' : 'status'} className={`mt-4 rounded-lg px-3 py-2 text-sm ${error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>
+            {message}
+          </p>
+        )}
+
+        <div className="mt-4">
+          {!showProofForm ? (
+            <button
+              type="button"
+              onClick={() => setShowProofForm(true)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
+              style={{ backgroundColor: primaryColor }}
+            >
+              <FileCheck2 size={16} />
+              Already Paid? Submit Bank / Paybill Receipt
+            </button>
+          ) : (
+            <form onSubmit={submitBankProof} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-slate-900">Submit Payment Reference</p>
+                <button type="button" onClick={() => setShowProofForm(false)} className="text-xs font-medium text-slate-500 hover:text-slate-700">
+                  Cancel
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Admission number
+                  <input
+                    name="admission_number"
+                    required
+                    maxLength={64}
+                    defaultValue={defaultAdmissionNumber}
+                    placeholder="e.g. 001/26"
+                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Amount paid (KES)
+                  <input
+                    name="amount"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={2500000}
+                    step={1}
+                    required
+                    placeholder="e.g. 15000"
+                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]"
+                  />
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  M-Pesa / Bank ref code
+                  <input
+                    name="reference"
+                    required
+                    maxLength={64}
+                    placeholder="e.g. QK89X21L9P"
+                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm uppercase outline-none focus:border-[#065F46]"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Payer full name
+                  <input
+                    name="payer_name"
+                    required
+                    maxLength={120}
+                    placeholder="e.g. Jane Mwangi"
+                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]"
+                  />
+                </label>
+              </div>
+              <label className="block text-xs font-medium text-slate-700">
+                Payer phone number <span className="font-normal text-slate-500">(optional, for SMS receipt)</span>
+                <input
+                  name="payer_phone"
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={24}
+                  placeholder="+254 7XX XXX XXX"
+                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                style={{ backgroundColor: primaryColor }}
+              >
+                {submitting && <LoaderCircle size={16} className="animate-spin" />}
+                {submitting ? 'Submitting receipt…' : 'Submit Receipt for Verification'}
+              </button>
+            </form>
+          )}
+        </div>
       </section>
     );
   }

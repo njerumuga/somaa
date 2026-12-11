@@ -58,6 +58,16 @@ export default function MpesaSuspensePage() {
       if (!response.ok) throw new Error(result.error || 'Could not load suspense payments.');
       setPayments(result.payments);
       setInvoices(result.invoices);
+      setSelectedInvoices((prev) => {
+        const next = { ...prev };
+        for (const pmt of result.payments as SuspensePayment[]) {
+          if (!next[pmt.id] && pmt.learner_id) {
+            const match = (result.invoices as Invoice[]).find((inv) => inv.learner?.id === pmt.learner_id);
+            if (match) next[pmt.id] = match.id;
+          }
+        }
+        return next;
+      });
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load suspense payments.');
     } finally {
