@@ -43,7 +43,17 @@ function parseJsonRecord(value: unknown): Record<string, unknown> {
 }
 
 async function readJson(response: Response): Promise<Record<string, unknown>> {
-  const body: unknown = await response.json().catch(() => null);
+  const raw = await response.text();
+  if (!raw.trim()) {
+    throw new Error(`Daraja returned an empty response (HTTP ${response.status}).`);
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    const snippet = raw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    throw new Error(`Daraja returned HTTP ${response.status}: ${snippet || "non-JSON response"}`);
+  }
   return parseJsonRecord(body);
 }
 
