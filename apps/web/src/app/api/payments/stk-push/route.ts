@@ -196,10 +196,7 @@ export async function POST(request: Request) {
       requestIp: requestIpHash(request),
     });
     if (!workerResponse.ok) {
-      const message =
-        parsed.data.audience === 'public'
-          ? 'Could not start the M-Pesa payment. Check the admission number, phone number, or amount.'
-          : workerError(workerResponse.body);
+      const message = workerError(workerResponse.body);
       return NextResponse.json({ error: message }, { status: workerResponse.status });
     }
     return NextResponse.json({ status: 'pending', message: 'M-Pesa payment prompt sent.' }, { status: 202 });
