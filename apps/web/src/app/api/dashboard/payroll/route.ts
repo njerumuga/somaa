@@ -81,12 +81,17 @@ export async function GET() {
   }
 
   const supabase = createSupabaseAdminClient();
-  const [schoolResult, staffResult, contractsResult, runsResult] = await Promise.all([
+  const [schoolResult, gatewayResult, staffResult, contractsResult, runsResult] = await Promise.all([
     supabase
       .from('schools')
-      .select('name, mpesa_env, mpesa_shortcode, mpesa_consumer_key, mpesa_consumer_secret')
+      .select('name')
       .eq('id', staff.schoolId)
       .single(),
+    supabase
+      .from('school_gateways')
+      .select('mpesa_env, mpesa_shortcode, mpesa_consumer_key, mpesa_consumer_secret')
+      .eq('school_id', staff.schoolId)
+      .maybeSingle(),
     supabase
       .from('staff_profiles')
       .select('id, full_name, email, phone, role, is_active')
@@ -105,7 +110,7 @@ export async function GET() {
       .order('month', { ascending: false })
       .limit(24),
   ]);
-  const firstError = schoolResult.error ?? staffResult.error ?? contractsResult.error ?? runsResult.error;
+  const firstError = schoolResult.error ?? gatewayResult.error ?? staffResult.error ?? contractsResult.error ?? runsResult.error;
   if (firstError) {
     console.error('Payroll workspace load failed:', firstError.message);
     return NextResponse.json({ error: `Could not load payroll records: ${firstError.message}` }, { status: 500 });
@@ -178,10 +183,10 @@ export async function GET() {
   }
 
   const b2cApiReady = isDarajaB2cConfigured({
-    mpesa_env: (schoolResult.data.mpesa_env as 'sandbox' | 'production') ?? 'sandbox',
-    mpesa_shortcode: schoolResult.data.mpesa_shortcode,
-    mpesa_consumer_key: schoolResult.data.mpesa_consumer_key,
-    mpesa_consumer_secret: schoolResult.data.mpesa_consumer_secret,
+    mpesa_env: (gatewayResult.data?.mpesa_env as 'sandbox' | 'production') ?? 'sandbox',
+    mpesa_shortcode: gatewayResult.data?.mpesa_shortcode ?? null,
+    mpesa_consumer_key: gatewayResult.data?.mpesa_consumer_key ?? null,
+    mpesa_consumer_secret: gatewayResult.data?.mpesa_consumer_secret ?? null,
   });
 
   return NextResponse.json({
@@ -364,12 +369,17 @@ export async function POST(request: Request) {
   }
 
   // action === 'disburse_mpesa'
-  const [{ data: school, error: schoolError }, { data: run, error: runError }] = await Promise.all([
+  const [{ data: school, error: schoolError }, { data: gateway }, { data: run, error: runError }] = await Promise.all([
     supabase
       .from('schools')
-      .select('name, mpesa_env, mpesa_shortcode, mpesa_consumer_key, mpesa_consumer_secret')
+      .select('name')
       .eq('id', staff.schoolId)
       .single(),
+    supabase
+      .from('school_gateways')
+      .select('mpesa_env, mpesa_shortcode, mpesa_consumer_key, mpesa_consumer_secret')
+      .eq('school_id', staff.schoolId)
+      .maybeSingle(),
     supabase
       .from('payroll_runs')
       .select('id, month, year, status')
@@ -394,10 +404,10 @@ export async function POST(request: Request) {
   }
 
   const b2cConfig = {
-    mpesa_env: (school.mpesa_env as 'sandbox' | 'production') ?? 'sandbox',
-    mpesa_shortcode: school.mpesa_shortcode,
-    mpesa_consumer_key: school.mpesa_consumer_key,
-    mpesa_consumer_secret: school.mpesa_consumer_secret,
+    mpesa_env: (gateway?.mpesa_env as 'sandbox' | 'production') ?? 'sandbox',
+    mpesa_shortcode: gateway?.mpesa_shortcode ?? null,
+    mpesa_consumer_key: gateway?.mpesa_consumer_key ?? null,
+    mpesa_consumer_secret: gateway?.mpesa_consumer_secret ?? null,
   };
   const useDarajaApi = parsed.data.mode === 'auto' && isDarajaB2cConfigured(b2cConfig);
   const paidAt = new Date().toISOString();
