@@ -128,22 +128,24 @@ export default function WelfarePage() {
     [selectedLearner],
   );
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (isInitial = false) => {
     setError('');
-    const response = await fetch('/api/dashboard/welfare');
+    const response = await fetch('/api/dashboard/welfare', { cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load welfare records.');
     setData(result);
-    if (result.canSickbay) setTab('sickbay');
-    else if (result.canLibrary) setTab('library');
-    if (!learnerId && result.learners[0]) setLearnerId(result.learners[0].id);
-    if (!issueLearnerId && result.learners[0]) setIssueLearnerId(result.learners[0].id);
-    if (!issueBookId && result.books[0]) setIssueBookId(result.books[0].id);
-  }, [issueBookId, issueLearnerId, learnerId]);
+    if (isInitial) {
+      if (result.canSickbay) setTab('sickbay');
+      else if (result.canLibrary) setTab('library');
+    }
+    setLearnerId((current) => current || result.learners[0]?.id || '');
+    setIssueLearnerId((current) => current || result.learners[0]?.id || '');
+    setIssueBookId((current) => current || result.books.find((b: Book) => b.available_copies > 0)?.id || result.books[0]?.id || '');
+  }, []);
 
   useEffect(() => {
     let active = true;
-    void loadData()
+    void loadData(true)
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load welfare records.');
       })
