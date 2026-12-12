@@ -111,10 +111,16 @@ export async function PATCH(
   });
   if (error) {
     console.error('Admission approval failed:', error.message);
-    return NextResponse.json(
-      { error: 'Could not enroll this applicant. Ensure a matching grade stream, active term, and day fee structure exist.' },
-      { status: 409 },
-    );
+    const knownMessages = [
+      'Create or select a stream',
+      'The school does not have an active academic term',
+      'Set a day-learner fee structure',
+      'Guardian phone number is invalid',
+    ];
+    const specificMessage = knownMessages.find((prefix) => error.message.includes(prefix))
+      ? error.message
+      : 'Could not enroll this applicant. Ensure a matching grade stream, active term, and day fee structure exist.';
+    return NextResponse.json({ error: specificMessage }, { status: 409 });
   }
 
   const enrollment = Array.isArray(data) ? data[0] : null;
