@@ -434,9 +434,8 @@ export async function POST(request: Request) {
       await supabase
         .from('payroll_items')
         .update({
-          payout_status: 'paid',
+          payout_status: 'processing',
           mpesa_receipt: payout.reference,
-          paid_at: paidAt,
         })
         .eq('id', item.id)
         .eq('school_id', staff.schoolId);
@@ -456,11 +455,13 @@ export async function POST(request: Request) {
     }
   }
 
-  await supabase
-    .from('payroll_runs')
-    .update({ status: 'paid' })
-    .eq('id', run.id)
-    .eq('school_id', staff.schoolId);
+  if (!useDarajaApi) {
+    await supabase
+      .from('payroll_runs')
+      .update({ status: 'paid' })
+      .eq('id', run.id)
+      .eq('school_id', staff.schoolId);
+  }
 
   return NextResponse.json({
     disbursed: true,

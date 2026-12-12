@@ -18,6 +18,29 @@ function darajaHost(env: 'sandbox' | 'production'): string {
     : 'https://sandbox.safaricom.co.ke';
 }
 
+function resolveB2cCallbackUrl(): string | null {
+  if (process.env.MPESA_B2C_RESULT_URL?.trim()) {
+    return process.env.MPESA_B2C_RESULT_URL.trim();
+  }
+  const appBase =
+    process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '') ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+      : '');
+  if (!appBase.startsWith('https://')) return null;
+
+  const url = new URL('/api/webhooks/mpesa-b2c', appBase);
+  const secret = (
+    process.env.MPESA_B2C_WEBHOOK_SECRET ||
+    process.env.DARAJA_WEBHOOK_SECRET ||
+    ''
+  ).trim();
+  if (secret) {
+    url.searchParams.set('token', secret);
+  }
+  return url.toString();
+}
+
 export function isDarajaB2cConfigured(config: SchoolB2cConfig): boolean {
   return Boolean(
     config.mpesa_shortcode?.trim() &&
@@ -25,7 +48,7 @@ export function isDarajaB2cConfigured(config: SchoolB2cConfig): boolean {
       config.mpesa_consumer_secret?.trim() &&
       process.env.MPESA_B2C_INITIATOR_NAME?.trim() &&
       process.env.MPESA_B2C_SECURITY_CREDENTIAL?.trim() &&
-      process.env.MPESA_B2C_RESULT_URL?.trim(),
+      resolveB2cCallbackUrl(),
   );
 }
 
@@ -40,8 +63,9 @@ export async function sendMpesaSalaryPayout(
 ): Promise<B2cPayoutResult> {
   const wholeAmount = Math.round(input.amount);
   const fallbackRef = `MPESA-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const resultUrl = resolveB2cCallbackUrl();
 
-  if (!isDarajaB2cConfigured(config)) {
+  if (!isDarajaB2cConfigured(config) || !resultUrl) {
     return {
       mode: 'manual_recorded',
       accepted: true,
@@ -54,7 +78,6 @@ export async function sendMpesaSalaryPayout(
   const shortcode = config.mpesa_shortcode!.trim();
   const initiatorName = process.env.MPESA_B2C_INITIATOR_NAME!.trim();
   const securityCredential = process.env.MPESA_B2C_SECURITY_CREDENTIAL!.trim();
-  const resultUrl = process.env.MPESA_B2C_RESULT_URL!.trim();
   const timeoutUrl = (process.env.MPESA_B2C_TIMEOUT_URL || resultUrl).trim();
   const host = darajaHost(config.mpesa_env);
 
