@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { ArrowUpRight, BookOpenCheck, CalendarCheck, ClipboardList, Globe, Users, Wallet, Banknote } from 'lucide-react';
+import { ArrowUpRight, BookOpenCheck, CalendarCheck, CalendarDays,
+  ClipboardList, Globe, Users, Wallet, Banknote } from 'lucide-react';
 import { createServerSupabaseClient } from '../../lib/supabase-server';
 
 export default async function DashboardPage() {
@@ -17,6 +18,7 @@ export default async function DashboardPage() {
           { title: 'Students & Streams', detail: 'View your school’s learner roster and classes.', icon: Users, href: '/dashboard/students' },
           { title: 'Attendance', detail: 'Record and review daily attendance.', icon: CalendarCheck, href: '/dashboard/attendance' },
           { title: 'Exams & CBC', detail: 'Enter and review learner assessments.', icon: BookOpenCheck, href: '/dashboard/exams' },
+          { title: 'Collision-Free Timetabler', detail: 'Manage bell times, breaks, games, and auto-generate conflict-free class schedules.', icon: CalendarDays, href: '/dashboard/timetable' },
           { title: 'Lesson Plans & Schemes', detail: 'Prepare CBC lessons and termly teaching records.', icon: ClipboardList, href: '/dashboard/lesson-plans' },
           { title: 'Assessments & AI Studio', detail: 'Generate, edit, publish, and release revision papers.', icon: ClipboardList, href: '/dashboard/assessments' },
         ]

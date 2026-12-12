@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   );
   if (!selected) return NextResponse.json({ error: 'This learner is not linked to your account.' }, { status: 404 });
 
-  const [schoolResult, streamResult, assessmentsResult, attendanceResult, noticesResult] = await Promise.all([
+  const [schoolResult, streamResult, assessmentsResult, attendanceResult, noticesResult, bellResult, timetableResult, teachersResult] = await Promise.all([
     supabase.from('schools').select('name').eq('id', selected.school_id).single(),
     selected.stream_id
       ? supabase.from('streams').select('grade_level, stream_name').eq('school_id', selected.school_id).eq('id', selected.stream_id).maybeSingle()
@@ -60,6 +60,25 @@ export async function GET(request: Request) {
       .eq('is_published', true)
       .order('published_at', { ascending: false })
       .limit(20),
+    supabase
+      .from('timetable_bell_schedules')
+      .select('day_of_week, period_index, start_time, end_time, label, slot_type, teacher_id')
+      .eq('school_id', selected.school_id)
+      .order('day_of_week')
+      .order('period_index'),
+    selected.stream_id
+      ? supabase
+          .from('timetable_entries')
+          .select('day_of_week, period_index, subject_name, teacher_id, room_name')
+          .eq('school_id', selected.school_id)
+          .eq('stream_id', selected.stream_id)
+          .order('day_of_week')
+          .order('period_index')
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from('staff_profiles')
+      .select('id, full_name')
+      .eq('school_id', selected.school_id),
   ]);
   const failed = schoolResult.error ?? streamResult.error ?? assessmentsResult.error ?? attendanceResult.error ?? noticesResult.error;
   if (failed) {
@@ -81,6 +100,13 @@ export async function GET(request: Request) {
       assessments: assessmentsResult.data,
       attendance: attendanceResult.data,
       notices: noticesResult.data,
+      timetable: {
+        bellSlots: bellResult.data ?? [],
+        entries: (timetableResult.data ?? []).map((entry) => ({
+          ...entry,
+          teacher_name: (teachersResult.data ?? []).find((t) => t.id === entry.teacher_id)?.full_name ?? 'Teacher',
+        })),
+      },
     },
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

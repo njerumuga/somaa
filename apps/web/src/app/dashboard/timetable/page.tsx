@@ -1,0 +1,1123 @@
+'use client';
+
+import {
+  CalendarClock,
+  CheckCircle2,
+  LoaderCircle,
+  Lock,
+  Plus,
+  Printer,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Unlock,
+  Users,
+} from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+
+type SlotType = 'lesson' | 'break' | 'lunch' | 'assembly' | 'clubs' | 'games';
+
+interface Stream {
+  id: string;
+  grade_level: string;
+  stream_name: string;
+}
+
+interface Teacher {
+  id: string;
+  full_name: string;
+  role: string;
+  tsc_number: string | null;
+}
+
+interface BellSlot {
+  id: string;
+  day_of_week: number;
+  period_index: number;
+  start_time: string;
+  end_time: string;
+  label: string;
+  slot_type: SlotType;
+  teacher_id: string | null;
+  notes: string | null;
+}
+
+interface SubjectLoad {
+  id: string;
+  stream_id: string;
+  subject_name: string;
+  teacher_id: string;
+  lessons_per_week: number;
+  double_lessons: number;
+  preferred_room: string | null;
+}
+
+interface TimetableEntry {
+  id: string;
+  day_of_week: number;
+  period_index: number;
+  stream_id: string;
+  subject_name: string;
+  teacher_id: string;
+  room_name: string | null;
+  is_locked: boolean;
+}
+
+interface UnplacedReport {
+  stream_id: string;
+  subject_name: string;
+  teacher_id: string;
+  missing_lessons: number;
+  reason: string;
+}
+
+const DAYS: Array<{ value: number; label: string; short: string }> = [
+  { value: 1, label: 'Monday', short: 'Mon' },
+  { value: 2, label: 'Tuesday', short: 'Tue' },
+  { value: 3, label: 'Wednesday', short: 'Wed' },
+  { value: 4, label: 'Thursday', short: 'Thu' },
+  { value: 5, label: 'Friday', short: 'Fri' },
+  { value: 6, label: 'Saturday', short: 'Sat' },
+];
+
+const SLOT_TYPE_META: Record<SlotType, { label: string; badge: string }> = {
+  lesson: { label: 'Teaching Lesson', badge: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  break: { label: 'Tea / Short Break', badge: 'bg-amber-50 text-amber-800 border-amber-200' },
+  lunch: { label: 'Lunch Break', badge: 'bg-orange-50 text-orange-800 border-orange-200' },
+  assembly: { label: 'Assembly / Prep', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
+  clubs: { label: 'Clubs & Societies', badge: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  games: { label: 'Games & Sports', badge: 'bg-sky-50 text-sky-800 border-sky-200' },
+};
+
+const fieldClass =
+  'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+
+function fmtTime(t: string) {
+  return t.slice(0, 5);
+}
+
+export default function TimetablePage() {
+  const [canManage, setCanManage] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState('');
+  const [role, setRole] = useState('');
+  const [streams, setStreams] = useState<Stream[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [bellSlots, setBellSlots] = useState<BellSlot[]>([]);
+  const [loads, setLoads] = useState<SubjectLoad[]>([]);
+  const [entries, setEntries] = useState<TimetableEntry[]>([]);
+
+  const [tab, setTab] = useState<'grid' | 'bell' | 'loads' | 'relief'>('grid');
+  const [viewMode, setViewMode] = useState<'stream' | 'teacher' | 'master'>('stream');
+  const [selectedStreamId, setSelectedStreamId] = useState('');
+  const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [masterDay, setMasterDay] = useState(1);
+
+  const [bellDay, setBellDay] = useState(1);
+  const [bellPeriod, setBellPeriod] = useState(1);
+  const [bellStart, setBellStart] = useState('08:00');
+  const [bellEnd, setBellEnd] = useState('08:40');
+  const [bellLabel, setBellLabel] = useState('Lesson 1');
+  const [bellType, setBellType] = useState<SlotType>('lesson');
+  const [bellTeacherId, setBellTeacherId] = useState('');
+  const [bellNotes, setBellNotes] = useState('');
+
+  const [loadStreamId, setLoadStreamId] = useState('');
+  const [loadSubject, setLoadSubject] = useState('');
+  const [loadTeacherId, setLoadTeacherId] = useState('');
+  const [loadWeekly, setLoadWeekly] = useState(5);
+  const [loadDoubles, setLoadDoubles] = useState(0);
+  const [loadRoom, setLoadRoom] = useState('');
+
+  const [reliefDay, setReliefDay] = useState(1);
+  const [reliefPeriod, setReliefPeriod] = useState(2);
+
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [unplaced, setUnplaced] = useState<UnplacedReport[]>([]);
+
+  const loadWorkspace = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/dashboard/timetable');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not load timetable.');
+
+      setCanManage(result.canManage);
+      setCurrentUserId(result.currentUserId);
+      setRole(result.role);
+      setStreams(result.streams ?? []);
+      setTeachers(result.teachers ?? []);
+      setBellSlots(result.bellSlots ?? []);
+      setLoads(result.loads ?? []);
+      setEntries(result.entries ?? []);
+
+      if (result.streams?.length && !selectedStreamId) {
+        setSelectedStreamId(result.streams[0].id);
+        setLoadStreamId(result.streams[0].id);
+      }
+      if (result.role === 'teacher' && result.currentUserId) {
+        setViewMode('teacher');
+        setSelectedTeacherId(result.currentUserId);
+      } else if (result.teachers?.length && !selectedTeacherId) {
+        setSelectedTeacherId(result.teachers[0].id);
+      }
+      if (result.teachers?.length && !loadTeacherId) {
+        setLoadTeacherId(result.teachers[0].id);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not load timetable.');
+    } finally {
+      setLoading(false);
+    }
+  }, [loadTeacherId, selectedStreamId, selectedTeacherId]);
+
+  useEffect(() => {
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  const streamMap = useMemo(() => new Map(streams.map((s) => [s.id, s])), [streams]);
+  const teacherMap = useMemo(() => new Map(teachers.map((t) => [t.id, t])), [teachers]);
+
+  const activeDays = useMemo(() => {
+    const present = new Set(bellSlots.map((b) => b.day_of_week));
+    return present.size > 0 ? DAYS.filter((d) => present.has(d.value)) : DAYS.slice(0, 5);
+  }, [bellSlots]);
+
+  const periodNumbers = useMemo(() => {
+    return [...new Set(bellSlots.map((b) => b.period_index))].sort((a, b) => a - b);
+  }, [bellSlots]);
+
+  async function postAction(body: Record<string, unknown>, successMsg?: string) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/timetable', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Timetable action failed.');
+      if (successMsg) setNotice(successMsg);
+      await loadWorkspace();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Timetable action failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generateTimetable() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setUnplaced([]);
+    try {
+      const response = await fetch('/api/dashboard/timetable/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preserveLocked: true }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not generate timetable.');
+
+      setUnplaced(result.unplaced ?? []);
+      setNotice(
+        `Generated ${result.stats.totalPlaced} of ${result.stats.totalRequested} lessons with 0 teacher or stream collisions.`,
+      );
+      setTab('grid');
+      await loadWorkspace();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not generate timetable.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submitBellSlot(event: FormEvent) {
+    event.preventDefault();
+    void postAction(
+      {
+        action: 'save_bell_slot',
+        slot: {
+          day_of_week: bellDay,
+          period_index: bellPeriod,
+          start_time: bellStart,
+          end_time: bellEnd,
+          label: bellLabel,
+          slot_type: bellType,
+          teacher_id: bellTeacherId || null,
+          notes: bellNotes || null,
+        },
+      },
+      'Bell schedule slot saved.',
+    );
+  }
+
+  function submitSubjectLoad(event: FormEvent) {
+    event.preventDefault();
+    void postAction(
+      {
+        action: 'save_load',
+        stream_id: loadStreamId,
+        subject_name: loadSubject,
+        teacher_id: loadTeacherId,
+        lessons_per_week: Number(loadWeekly),
+        double_lessons: Number(loadDoubles),
+        preferred_room: loadRoom || null,
+      },
+      `Saved ${loadSubject} (${loadWeekly} lessons/week).`,
+    );
+    setLoadSubject('');
+    setLoadRoom('');
+  }
+
+  const reliefAnalysis = useMemo(() => {
+    const busyTeacherIds = new Set<string>();
+    const teachingDetails = new Map<string, string>();
+
+    for (const e of entries) {
+      if (e.day_of_week === reliefDay && e.period_index === reliefPeriod) {
+        busyTeacherIds.add(e.teacher_id);
+        const st = streamMap.get(e.stream_id);
+        teachingDetails.set(
+          e.teacher_id,
+          `${e.subject_name} (${st ? `${st.grade_level} ${st.stream_name}` : 'Class'})`,
+        );
+      }
+    }
+    for (const b of bellSlots) {
+      if (b.day_of_week === reliefDay && b.period_index === reliefPeriod && b.teacher_id) {
+        busyTeacherIds.add(b.teacher_id);
+        teachingDetails.set(b.teacher_id, `${b.label} (${b.slot_type})`);
+      }
+    }
+
+    const freeTeachers = teachers.filter((t) => !busyTeacherIds.has(t.id));
+    const busyTeachers = teachers
+      .filter((t) => busyTeacherIds.has(t.id))
+      .map((t) => ({ ...t, assignment: teachingDetails.get(t.id) ?? 'Assigned' }));
+
+    return { freeTeachers, busyTeachers };
+  }, [bellSlots, entries, reliefDay, reliefPeriod, streamMap, teachers]);
+
+  const totalWeeklyLessons = useMemo(
+    () => loads.reduce((sum, l) => sum + l.lessons_per_week, 0),
+    [loads],
+  );
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[#D97706]">ACADEMIC OPERATIONS</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">
+            Collision-Free Timetabler
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Configure your school bell, breaks, lunch, clubs &amp; games, assign teacher subject loads, and generate a zero-collision timetable.
+          </p>
+        </div>
+
+        <div className="print:hidden flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Printer size={16} /> Print Timetable
+          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => void generateTimetable()}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
+              Auto-Generate Timetable
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-semibold uppercase text-slate-500">Streams Covered</p>
+          <p className="mt-1 text-2xl font-bold text-[#0F172A]">{streams.length}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-semibold uppercase text-slate-500">Bell Slots Configured</p>
+          <p className="mt-1 text-2xl font-bold text-[#0F172A]">{bellSlots.length}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-semibold uppercase text-slate-500">Requested Lessons / Wk</p>
+          <p className="mt-1 text-2xl font-bold text-[#0F172A]">{totalWeeklyLessons}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-semibold uppercase text-slate-500">Scheduled Lessons</p>
+          <div className="mt-1 flex items-center gap-2">
+            <p className="text-2xl font-bold text-[#065F46]">{entries.length}</p>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+              <ShieldCheck size={13} /> 0 collisions
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+
+      {unplaced.length > 0 && (
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-bold">Some lessons could not be placed without a collision:</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {unplaced.map((item, idx) => {
+              const st = streamMap.get(item.stream_id);
+              const tr = teacherMap.get(item.teacher_id);
+              return (
+                <li key={idx}>
+                  <span className="font-semibold">
+                    {st ? `${st.grade_level} ${st.stream_name}` : 'Class'} · {item.subject_name}
+                  </span>{' '}
+                  ({tr?.full_name ?? 'Teacher'}) — {item.missing_lessons} lesson(s) unplaced. {item.reason}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="print:hidden mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[
+          { id: 'grid', label: 'Timetable Grid' },
+          ...(canManage
+            ? [
+                { id: 'bell', label: '1. Bell, Breaks, Clubs & Games' },
+                { id: 'loads', label: '2. Subjects & Teacher Loads' },
+                { id: 'relief', label: 'Relief / Cover Finder' },
+              ]
+            : []),
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id as typeof tab)}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              tab === item.id
+                ? 'bg-[#065F46] text-white'
+                : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="mt-12 flex items-center justify-center gap-2 text-sm text-slate-500">
+          <LoaderCircle size={18} className="animate-spin" /> Loading timetable workspace…
+        </div>
+      ) : tab === 'grid' ? (
+        <section className="mt-6">
+          <div className="print:hidden flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'stream', label: 'By Class / Stream' },
+                { id: 'teacher', label: role === 'teacher' ? 'My Teaching Timetable' : 'By Teacher' },
+                { id: 'master', label: 'Master School Grid (Daily)' },
+              ].map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setViewMode(mode.id as typeof viewMode)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    viewMode === mode.id
+                      ? 'bg-[#0F172A] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {viewMode === 'stream' && (
+                <select
+                  aria-label="Select stream"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800"
+                  value={selectedStreamId}
+                  onChange={(e) => setSelectedStreamId(e.target.value)}
+                >
+                  {streams.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.grade_level} · {s.stream_name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {viewMode === 'teacher' && (
+                <select
+                  aria-label="Select teacher"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800"
+                  value={selectedTeacherId}
+                  onChange={(e) => setSelectedTeacherId(e.target.value)}
+                >
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.full_name} {t.id === currentUserId ? '(You)' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {viewMode === 'master' && (
+                <select
+                  aria-label="Select day"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800"
+                  value={masterDay}
+                  onChange={(e) => setMasterDay(Number(e.target.value))}
+                >
+                  {activeDays.map((d) => (
+                    <option key={d.value} value={d.value}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+
+          {bellSlots.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <CalendarClock className="mx-auto text-slate-400" size={32} />
+              <h2 className="mt-3 text-lg font-bold text-slate-900">No bell schedule configured yet</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {canManage
+                  ? 'Go to “1. Bell, Breaks, Clubs & Games” to load a Kenyan Primary or Secondary template or enter your own school times.'
+                  : 'Ask your school admin or principal to configure the school bell schedule.'}
+              </p>
+            </div>
+          ) : viewMode === 'master' ? (
+            <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                    <th className="px-3 py-3 font-bold">Time / Period</th>
+                    {streams.map((s) => (
+                      <th key={s.id} className="px-3 py-3 font-bold">
+                        {s.grade_level} {s.stream_name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {periodNumbers.map((period) => {
+                    const bell = bellSlots.find(
+                      (b) => b.day_of_week === masterDay && b.period_index === period,
+                    );
+                    if (!bell) return null;
+                    const dutyTeacher = bell.teacher_id ? teacherMap.get(bell.teacher_id) : null;
+
+                    if (bell.slot_type !== 'lesson') {
+                      return (
+                        <tr key={period} className="bg-slate-50/80">
+                          <td className="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-700">
+                            {fmtTime(bell.start_time)}–{fmtTime(bell.end_time)}
+                          </td>
+                          <td colSpan={Math.max(1, streams.length)} className="px-3 py-2.5">
+                            <span
+                              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-semibold ${SLOT_TYPE_META[bell.slot_type].badge}`}
+                            >
+                              {bell.label}
+                              {dutyTeacher ? ` · Patron/Coach: ${dutyTeacher.full_name}` : ''}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return (
+                      <tr key={period} className="hover:bg-slate-50/60">
+                        <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-700">
+                          <div>{bell.label}</div>
+                          <div className="text-[11px] font-normal text-slate-500">
+                            {fmtTime(bell.start_time)}–{fmtTime(bell.end_time)}
+                          </div>
+                        </td>
+                        {streams.map((stream) => {
+                          const entry = entries.find(
+                            (e) =>
+                              e.day_of_week === masterDay &&
+                              e.period_index === period &&
+                              e.stream_id === stream.id,
+                          );
+                          const teacher = entry ? teacherMap.get(entry.teacher_id) : null;
+                          return (
+                            <td key={stream.id} className="px-3 py-2.5 align-top">
+                              {entry ? (
+                                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2">
+                                  <div className="font-bold text-[#0F172A]">{entry.subject_name}</div>
+                                  <div className="mt-0.5 text-[11px] text-slate-600">
+                                    {teacher?.full_name ?? 'Teacher'}
+                                  </div>
+                                  {entry.room_name && (
+                                    <div className="mt-0.5 text-[10px] font-medium text-emerald-800">
+                                      Room: {entry.room_name}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                    <th className="w-36 px-3 py-3 font-bold">Period &amp; Time</th>
+                    {activeDays.map((day) => (
+                      <th key={day.value} className="px-3 py-3 font-bold">
+                        {day.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {periodNumbers.map((period) => {
+                    const sampleBell =
+                      bellSlots.find((b) => b.day_of_week === activeDays[0]?.value && b.period_index === period) ??
+                      bellSlots.find((b) => b.period_index === period);
+
+                    return (
+                      <tr key={period} className="hover:bg-slate-50/50">
+                        <td className="whitespace-nowrap bg-slate-50/50 px-3 py-3 font-semibold text-slate-800">
+                          <div>{sampleBell?.label ?? `Period ${period}`}</div>
+                          {sampleBell && (
+                            <div className="text-[11px] font-normal text-slate-500">
+                              {fmtTime(sampleBell.start_time)}–{fmtTime(sampleBell.end_time)}
+                            </div>
+                          )}
+                        </td>
+                        {activeDays.map((day) => {
+                          const bell = bellSlots.find(
+                            (b) => b.day_of_week === day.value && b.period_index === period,
+                          );
+                          if (!bell) {
+                            return (
+                              <td key={day.value} className="px-3 py-2.5 text-slate-400">
+                                —
+                              </td>
+                            );
+                          }
+
+                          if (bell.slot_type !== 'lesson') {
+                            const dutyTeacher = bell.teacher_id ? teacherMap.get(bell.teacher_id) : null;
+                            const isMyDuty =
+                              viewMode === 'teacher' && bell.teacher_id === selectedTeacherId;
+                            return (
+                              <td key={day.value} className="px-3 py-2.5 align-top">
+                                <div
+                                  className={`rounded-lg border px-2.5 py-2 ${SLOT_TYPE_META[bell.slot_type].badge} ${
+                                    isMyDuty ? 'ring-2 ring-sky-500' : ''
+                                  }`}
+                                >
+                                  <div className="font-bold">{bell.label}</div>
+                                  {dutyTeacher && (
+                                    <div className="mt-0.5 text-[11px]">
+                                      {isMyDuty ? 'You are on duty' : `Patron: ${dutyTeacher.full_name}`}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            );
+                          }
+
+                          const entry =
+                            viewMode === 'stream'
+                              ? entries.find(
+                                  (e) =>
+                                    e.day_of_week === day.value &&
+                                    e.period_index === period &&
+                                    e.stream_id === selectedStreamId,
+                                )
+                              : entries.find(
+                                  (e) =>
+                                    e.day_of_week === day.value &&
+                                    e.period_index === period &&
+                                    e.teacher_id === selectedTeacherId,
+                                );
+
+                          if (!entry) {
+                            return (
+                              <td key={day.value} className="px-3 py-2.5 text-slate-400">
+                                {viewMode === 'teacher' ? 'Free period' : '—'}
+                              </td>
+                            );
+                          }
+
+                          const teacher = teacherMap.get(entry.teacher_id);
+                          const stream = streamMap.get(entry.stream_id);
+
+                          return (
+                            <td key={day.value} className="px-3 py-2.5 align-top">
+                              <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-2.5">
+                                <div className="flex items-start justify-between gap-1">
+                                  <span className="font-bold text-[#0F172A]">{entry.subject_name}</span>
+                                  {canManage && (
+                                    <button
+                                      type="button"
+                                      title={entry.is_locked ? 'Unlock slot' : 'Lock slot before re-generating'}
+                                      onClick={() =>
+                                        void postAction({
+                                          action: 'toggle_lock',
+                                          id: entry.id,
+                                          is_locked: !entry.is_locked,
+                                        })
+                                      }
+                                      className="print:hidden text-slate-500 hover:text-slate-900"
+                                    >
+                                      {entry.is_locked ? <Lock size={12} /> : <Unlock size={12} />}
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="mt-1 text-[11px] text-slate-700">
+                                  {viewMode === 'stream'
+                                    ? teacher?.full_name ?? 'Teacher'
+                                    : stream
+                                      ? `${stream.grade_level} · ${stream.stream_name}`
+                                      : 'Class'}
+                                </div>
+                                {entry.room_name && (
+                                  <div className="mt-0.5 text-[10px] font-semibold text-emerald-800">
+                                    {entry.room_name}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : tab === 'bell' && canManage ? (
+        <section className="mt-6 space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-bold text-[#0F172A]">Quick Kenyan Bell Schedule Presets</h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Populate Monday–Friday with standard lesson durations, breaks, lunch, clubs &amp; games—then customize any slot below.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void postAction(
+                      { action: 'apply_preset', preset: 'primary' },
+                      'Loaded CBC Primary bell schedule (35-min lessons, breaks, lunch, clubs & games).',
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-[#065F46] hover:bg-emerald-100"
+                >
+                  <RefreshCw size={14} /> Load Primary Preset (35 min)
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void postAction(
+                      { action: 'apply_preset', preset: 'secondary' },
+                      'Loaded Secondary / JSS bell schedule (40-min lessons, breaks, lunch, clubs & games).',
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw size={14} /> Load Secondary / JSS Preset (40 min)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={submitBellSlot} className="rounded-xl border border-slate-200 bg-white p-5">
+            <h3 className="font-bold text-[#0F172A]">Add or Update Bell / Activity Slot</h3>
+            <p className="mt-1 text-xs text-slate-600">
+              Set exact start &amp; end times for lessons, tea break, lunch, assembly, clubs, or games, and assign the Games/Clubs teacher if applicable.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="text-xs font-semibold text-slate-700">
+                Day of week
+                <select className={fieldClass} value={bellDay} onChange={(e) => setBellDay(Number(e.target.value))}>
+                  {DAYS.map((d) => (
+                    <option key={d.value} value={d.value}>{d.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Period order #
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  className={fieldClass}
+                  value={bellPeriod}
+                  onChange={(e) => setBellPeriod(Number(e.target.value))}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Start time
+                <input type="time" required className={fieldClass} value={bellStart} onChange={(e) => setBellStart(e.target.value)} />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                End time
+                <input type="time" required className={fieldClass} value={bellEnd} onChange={(e) => setBellEnd(e.target.value)} />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Slot type
+                <select className={fieldClass} value={bellType} onChange={(e) => setBellType(e.target.value as SlotType)}>
+                  {Object.entries(SLOT_TYPE_META).map(([value, meta]) => (
+                    <option key={value} value={value}>{meta.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Slot label
+                <input
+                  required
+                  maxLength={80}
+                  placeholder="e.g. Lesson 1, Tea Break, Lunch, Games"
+                  className={fieldClass}
+                  value={bellLabel}
+                  onChange={(e) => setBellLabel(e.target.value)}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Games / Clubs Teacher (optional)
+                <select className={fieldClass} value={bellTeacherId} onChange={(e) => setBellTeacherId(e.target.value)}>
+                  <option value="">None / All teachers</option>
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>{t.full_name}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#065F46] px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  <Plus size={16} /> Save Bell Slot
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 text-slate-700">
+                <tr>
+                  <th className="px-4 py-3 font-bold">Day</th>
+                  <th className="px-4 py-3 font-bold">#</th>
+                  <th className="px-4 py-3 font-bold">Time</th>
+                  <th className="px-4 py-3 font-bold">Type</th>
+                  <th className="px-4 py-3 font-bold">Label</th>
+                  <th className="px-4 py-3 font-bold">Assigned Games / Duty Teacher</th>
+                  <th className="px-4 py-3 font-bold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {bellSlots.map((slot) => {
+                  const dayObj = DAYS.find((d) => d.value === slot.day_of_week);
+                  const duty = slot.teacher_id ? teacherMap.get(slot.teacher_id) : null;
+                  return (
+                    <tr key={slot.id}>
+                      <td className="px-4 py-2.5 font-semibold text-slate-800">{dayObj?.label ?? slot.day_of_week}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{slot.period_index}</td>
+                      <td className="px-4 py-2.5 font-mono text-slate-700">
+                        {fmtTime(slot.start_time)} – {fmtTime(slot.end_time)}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className={`rounded-full border px-2.5 py-0.5 font-semibold ${SLOT_TYPE_META[slot.slot_type].badge}`}>
+                          {SLOT_TYPE_META[slot.slot_type].label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 font-medium text-slate-800">{slot.label}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{duty?.full_name ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void postAction({ action: 'delete_bell_slot', id: slot.id })}
+                          className="inline-flex items-center gap-1 text-red-600 hover:underline"
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {bellSlots.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                      No bell slots yet. Use one of the quick presets above or add slots manually.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : tab === 'loads' && canManage ? (
+        <section className="mt-6 space-y-6">
+          <form onSubmit={submitSubjectLoad} className="rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="font-bold text-[#0F172A]">Assign Subject &amp; Teacher Weekly Load</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Choose the stream, subject/learning area, teacher, and how many lessons per week they teach.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+              <label className="text-xs font-semibold text-slate-700">
+                Class / Stream
+                <select
+                  required
+                  className={fieldClass}
+                  value={loadStreamId}
+                  onChange={(e) => setLoadStreamId(e.target.value)}
+                >
+                  <option value="" disabled>Select stream</option>
+                  {streams.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.grade_level} · {s.stream_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Subject / Learning Area
+                <input
+                  required
+                  maxLength={100}
+                  placeholder="e.g. Mathematics"
+                  className={fieldClass}
+                  value={loadSubject}
+                  onChange={(e) => setLoadSubject(e.target.value)}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Teacher
+                <select
+                  required
+                  className={fieldClass}
+                  value={loadTeacherId}
+                  onChange={(e) => setLoadTeacherId(e.target.value)}
+                >
+                  <option value="" disabled>Select teacher</option>
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>{t.full_name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Lessons / Week
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  className={fieldClass}
+                  value={loadWeekly}
+                  onChange={(e) => setLoadWeekly(Number(e.target.value))}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Double Lessons
+                <select
+                  className={fieldClass}
+                  value={loadDoubles}
+                  onChange={(e) => setLoadDoubles(Number(e.target.value))}
+                >
+                  <option value={0}>0 (Singles only)</option>
+                  <option value={1}>1 double lesson</option>
+                  <option value={2}>2 double lessons</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Special Room (optional)
+                <input
+                  maxLength={80}
+                  placeholder="e.g. Science Lab"
+                  className={fieldClass}
+                  value={loadRoom}
+                  onChange={(e) => setLoadRoom(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="mt-4">
+              <button
+                type="submit"
+                disabled={busy || !streams.length || !teachers.length}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                <Plus size={16} /> Save Subject Allocation
+              </button>
+            </div>
+          </form>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 text-slate-700">
+                <tr>
+                  <th className="px-4 py-3 font-bold">Stream</th>
+                  <th className="px-4 py-3 font-bold">Subject</th>
+                  <th className="px-4 py-3 font-bold">Teacher</th>
+                  <th className="px-4 py-3 font-bold">Lessons / Wk</th>
+                  <th className="px-4 py-3 font-bold">Doubles</th>
+                  <th className="px-4 py-3 font-bold">Room</th>
+                  <th className="px-4 py-3 font-bold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loads.map((load) => {
+                  const st = streamMap.get(load.stream_id);
+                  const tr = teacherMap.get(load.teacher_id);
+                  return (
+                    <tr key={load.id}>
+                      <td className="px-4 py-2.5 font-semibold text-slate-800">
+                        {st ? `${st.grade_level} · ${st.stream_name}` : 'Stream'}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium text-slate-800">{load.subject_name}</td>
+                      <td className="px-4 py-2.5 text-slate-700">{tr?.full_name ?? 'Teacher'}</td>
+                      <td className="px-4 py-2.5 font-semibold text-[#065F46]">{load.lessons_per_week}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{load.double_lessons}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{load.preferred_room || 'Home Classroom'}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void postAction({ action: 'delete_load', id: load.id })}
+                          className="inline-flex items-center gap-1 text-red-600 hover:underline"
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {loads.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                      No subject allocations yet. Add your classes and teachers above, then click Auto-Generate Timetable.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        <section className="mt-6 space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="font-bold text-[#0F172A]">Absent Teacher Relief &amp; Cover Finder</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Select a day and period to instantly see which teachers have a free lesson and can cover an absent colleague.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-4">
+              <label className="text-xs font-semibold text-slate-700">
+                Day
+                <select
+                  className={fieldClass}
+                  value={reliefDay}
+                  onChange={(e) => setReliefDay(Number(e.target.value))}
+                >
+                  {activeDays.map((d) => (
+                    <option key={d.value} value={d.value}>{d.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Period
+                <select
+                  className={fieldClass}
+                  value={reliefPeriod}
+                  onChange={(e) => setReliefPeriod(Number(e.target.value))}
+                >
+                  {periodNumbers.map((p) => {
+                    const bell = bellSlots.find((b) => b.day_of_week === reliefDay && b.period_index === p);
+                    return (
+                      <option key={p} value={p}>
+                        {bell ? `${bell.label} (${fmtTime(bell.start_time)}–${fmtTime(bell.end_time)})` : `Period ${p}`}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="rounded-xl border border-emerald-200 bg-white p-5">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="text-emerald-700" size={18} />
+                <h3 className="font-bold text-[#0F172A]">
+                  Available / Free Teachers ({reliefAnalysis.freeTeachers.length})
+                </h3>
+              </div>
+              <div className="mt-4 space-y-2">
+                {reliefAnalysis.freeTeachers.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between rounded-lg bg-emerald-50/70 px-3 py-2 text-sm">
+                    <span className="font-semibold text-slate-800">{t.full_name}</span>
+                    <span className="text-xs font-medium text-emerald-800">Free for cover</span>
+                  </div>
+                ))}
+                {reliefAnalysis.freeTeachers.length === 0 && (
+                  <p className="text-xs text-slate-500">All active teachers are assigned during this period.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <div className="flex items-center gap-2">
+                <Users className="text-slate-600" size={18} />
+                <h3 className="font-bold text-[#0F172A]">
+                  In Class / On Duty ({reliefAnalysis.busyTeachers.length})
+                </h3>
+              </div>
+              <div className="mt-4 space-y-2">
+                {reliefAnalysis.busyTeachers.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                    <span className="font-semibold text-slate-800">{t.full_name}</span>
+                    <span className="text-xs text-slate-600">{t.assignment}</span>
+                  </div>
+                ))}
+                {reliefAnalysis.busyTeachers.length === 0 && (
+                  <p className="text-xs text-slate-500">No teachers are scheduled during this period.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

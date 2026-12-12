@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpenCheck, CalendarCheck, LoaderCircle, Megaphone } from 'lucide-react';
+import { BookOpenCheck, CalendarCheck, CalendarClock, LoaderCircle, Megaphone } from 'lucide-react';
 import { AssessmentHub } from '../../../components/portal/assessment-hub';
 
 interface StudentPortalData {
@@ -14,6 +14,10 @@ interface StudentPortalData {
     assessments: Array<{ subject_name: string; raw_score: number | null; cbc_level: string | null; teacher_remarks: string | null; updated_at: string }>;
     attendance: Array<{ date: string; status: string }>;
     notices: Array<{ id: string; title: string; body: string; published_at: string | null }>;
+    timetable?: {
+      bellSlots: Array<{ day_of_week: number; period_index: number; start_time: string; end_time: string; label: string; slot_type: string }>;
+      entries: Array<{ day_of_week: number; period_index: number; subject_name: string; teacher_name: string; room_name: string | null }>;
+    };
   };
 }
 
@@ -111,6 +115,79 @@ export default function StudentPortalPage() {
                 {!data.selectedStudent.notices.length && <p className="text-sm text-slate-500">There are no current notices.</p>}
               </div>
             </section>
+            {data.selectedStudent.timetable && data.selectedStudent.timetable.bellSlots.length > 0 && (
+              <section className="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex items-center gap-2">
+                  <CalendarClock className="text-[#065F46]" size={20} />
+                  <h2 className="font-bold text-[#0F172A]">Weekly Class Timetable</h2>
+                </div>
+                <div className="mt-4 overflow-x-auto">
+                  <table className="min-w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                        <th className="px-3 py-2.5 font-bold">Time</th>
+                        {[
+                          { d: 1, label: 'Mon' },
+                          { d: 2, label: 'Tue' },
+                          { d: 3, label: 'Wed' },
+                          { d: 4, label: 'Thu' },
+                          { d: 5, label: 'Fri' },
+                        ].map((day) => (
+                          <th key={day.d} className="px-3 py-2.5 font-bold">{day.label}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {[...new Set(data.selectedStudent.timetable.bellSlots.map((b) => b.period_index))]
+                        .sort((a, b) => a - b)
+                        .map((period) => {
+                          const sample = data.selectedStudent?.timetable?.bellSlots.find((b) => b.period_index === period);
+                          return (
+                            <tr key={period}>
+                              <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-700">
+                                {sample ? `${sample.start_time.slice(0, 5)}–${sample.end_time.slice(0, 5)}` : `P${period}`}
+                              </td>
+                              {[1, 2, 3, 4, 5].map((day) => {
+                                const bell = data.selectedStudent?.timetable?.bellSlots.find(
+                                  (b) => b.day_of_week === day && b.period_index === period,
+                                );
+                                if (!bell) return <td key={day} className="px-3 py-2 text-slate-400">—</td>;
+                                if (bell.slot_type !== 'lesson') {
+                                  return (
+                                    <td key={day} className="px-3 py-2">
+                                      <span className="inline-block rounded bg-slate-100 px-2 py-1 font-semibold text-slate-700">
+                                        {bell.label}
+                                      </span>
+                                    </td>
+                                  );
+                                }
+                                const lesson = data.selectedStudent?.timetable?.entries.find(
+                                  (e) => e.day_of_week === day && e.period_index === period,
+                                );
+                                return (
+                                  <td key={day} className="px-3 py-2">
+                                    {lesson ? (
+                                      <div className="rounded bg-emerald-50 px-2 py-1.5">
+                                        <div className="font-bold text-slate-900">{lesson.subject_name}</div>
+                                        <div className="text-[11px] text-slate-600">{lesson.teacher_name}</div>
+                                        {lesson.room_name && (
+                                          <div className="text-[10px] text-emerald-800">{lesson.room_name}</div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
           </>
         )}
       </div>
