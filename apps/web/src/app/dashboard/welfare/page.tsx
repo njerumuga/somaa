@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   LoaderCircle,
   MessageCircle,
+  Search,
   Send,
   Stethoscope,
 } from 'lucide-react';
@@ -16,6 +17,11 @@ interface GuardianInfo {
   phone_e164: string;
 }
 
+interface StreamInfo {
+  grade_level: string;
+  stream_name: string;
+}
+
 interface Learner {
   id: string;
   admission_number: string;
@@ -24,7 +30,7 @@ interface Learner {
   medical_allergies: string | null;
   guardian_id?: string | null;
   guardian?: GuardianInfo | GuardianInfo[] | null;
-  stream: { grade_level: string; stream_name: string } | null;
+  stream?: StreamInfo | StreamInfo[] | null;
 }
 
 interface SickbayLog {
@@ -88,6 +94,12 @@ function relatedOne<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? value[0] ?? null : value;
 }
 
+function formatClassName(learner: Learner): string {
+  const s = relatedOne(learner.stream);
+  if (!s) return '';
+  return [s.grade_level, s.stream_name].filter(Boolean).join(' ').trim();
+}
+
 function localDate(): string {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -101,23 +113,138 @@ function buildWhatsAppLink(phoneE164: string, message: string): string {
 export default function WelfarePage() {
   const [data, setData] = useState<WelfareData | null>(null);
   const [tab, setTab] = useState<WelfareTab>('sickbay');
+
+  // Sickbay form & filters
+  const [sickbayClassFilter, setSickbayClassFilter] = useState('');
+  const [sickbaySearch, setSickbaySearch] = useState('');
   const [learnerId, setLearnerId] = useState('');
   const [symptoms, setSymptoms] = useState('');
   const [treatment, setTreatment] = useState('');
   const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
   const [notifyParent, setNotifyParent] = useState(true);
+
+  // Library add book
   const [bookTitle, setBookTitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
   const [bookIsbn, setBookIsbn] = useState('');
   const [bookCopies, setBookCopies] = useState('1');
+
+  // Library issue & search filters
+  const [bookSearch, setBookSearch] = useState('');
   const [issueBookId, setIssueBookId] = useState('');
+  const [libraryClassFilter, setLibraryClassFilter] = useState('');
+  const [libraryLearnerSearch, setLibraryLearnerSearch] = useState('');
   const [issueLearnerId, setIssueLearnerId] = useState('');
   const [dueDate, setDueDate] = useState(localDate());
+  const [loanSearch, setLoanSearch] = useState('');
+  const [inventorySearch, setInventorySearch] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingWhatsAppUrl, setPendingWhatsAppUrl] = useState<string | null>(null);
+
+  const classOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const learner of data?.learners ?? []) {
+      const label = formatClassName(learner);
+      if (label) names.add(label);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [data?.learners]);
+
+  const filteredSickbayLearners = useMemo(() => {
+    const q = sickbaySearch.trim().toLowerCase();
+    return (data?.learners ?? []).filter((learner) => {
+      const cls = formatClassName(learner);
+      if (sickbayClassFilter && cls !== sickbayClassFilter) return false;
+      if (!q) return true;
+      const fullName = `${learner.first_name} ${learner.last_name}`.toLowerCase();
+      return (
+        fullName.includes(q) ||
+        learner.admission_number.toLowerCase().includes(q) ||
+        cls.toLowerCase().includes(q)
+      );
+    });
+  }, [data?.learners, sickbayClassFilter, sickbaySearch]);
+
+  const filteredLibraryLearners = useMemo(() => {
+    const q = libraryLearnerSearch.trim().toLowerCase();
+    return (data?.learners ?? []).filter((learner) => {
+      const cls = formatClassName(learner);
+      if (libraryClassFilter && cls !== libraryClassFilter) return false;
+      if (!q) return true;
+      const fullName = `${learner.first_name} ${learner.last_name}`.toLowerCase();
+      return (
+        fullName.includes(q) ||
+        learner.admission_number.toLowerCase().includes(q) ||
+        cls.toLowerCase().includes(q)
+      );
+    });
+  }, [data?.learners, libraryClassFilter, libraryLearnerSearch]);
+
+  const filteredAvailableBooks = useMemo(() => {
+    const q = bookSearch.trim().toLowerCase();
+    return (data?.books ?? []).filter((book) => {
+      if (book.available_copies <= 0) return false;
+      if (!q) return true;
+      return (
+        book.title.toLowerCase().includes(q) ||
+        book.author.toLowerCase().includes(q) ||
+        (book.isbn ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [data?.books, bookSearch]);
+
+  const filteredInventoryBooks = useMemo(() => {
+    const q = inventorySearch.trim().toLowerCase();
+    if (!q) return data?.books ?? [];
+    return (data?.books ?? []).filter(
+      (book) =>
+        book.title.toLowerCase().includes(q) ||
+        book.author.toLowerCase().includes(q) ||
+        (book.isbn ?? '').toLowerCase().includes(q),
+    );
+  }, [data?.books, inventorySearch]);
+
+  const filteredLoans = useMemo(() => {
+    const q = loanSearch.trim().toLowerCase();
+    if (!q) return data?.loans ?? [];
+    return (data?.loans ?? []).filter((loan) => {
+      const book = relatedOne(loan.book);
+      const learner = relatedOne(loan.learner);
+      const fullName = learner ? `${learner.first_name} ${learner.last_name}`.toLowerCase() : '';
+      return (
+        (book?.title ?? '').toLowerCase().includes(q) ||
+        fullName.includes(q) ||
+        (learner?.admission_number ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [data?.loans, loanSearch]);
+
+  // Keep selected learner synced when class/search filter narrows results
+  useEffect(() => {
+    if (!filteredSickbayLearners.length) return;
+    if (!filteredSickbayLearners.some((l) => l.id === learnerId)) {
+      setLearnerId(filteredSickbayLearners[0].id);
+      setAllergyAcknowledged(false);
+    }
+  }, [filteredSickbayLearners, learnerId]);
+
+  useEffect(() => {
+    if (!filteredLibraryLearners.length) return;
+    if (!filteredLibraryLearners.some((l) => l.id === issueLearnerId)) {
+      setIssueLearnerId(filteredLibraryLearners[0].id);
+    }
+  }, [filteredLibraryLearners, issueLearnerId]);
+
+  useEffect(() => {
+    if (!filteredAvailableBooks.length) return;
+    if (!filteredAvailableBooks.some((b) => b.id === issueBookId)) {
+      setIssueBookId(filteredAvailableBooks[0].id);
+    }
+  }, [filteredAvailableBooks, issueBookId]);
 
   const selectedLearner = useMemo(
     () => data?.learners.find((learner) => learner.id === learnerId),
@@ -188,7 +315,7 @@ export default function WelfarePage() {
             : successMessage,
         );
       }
-      await loadData();
+      await loadData(false);
       return true;
     } catch (actionError: unknown) {
       setError(actionError instanceof Error ? actionError.message : 'Could not complete this welfare action.');
@@ -314,17 +441,59 @@ export default function WelfarePage() {
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <form onSubmit={saveSickbay} className="h-fit rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-lg font-bold text-[#0F172A]">Log a sickbay visit</h2>
-            <label className="mt-4 block text-sm font-medium text-slate-700">
-              Learner
-              <select className={fieldClass} required value={learnerId} onChange={(event) => {
-                setLearnerId(event.target.value);
-                setAllergyAcknowledged(false);
-              }}>
-                {data.learners.map((learner) => (
-                  <option key={learner.id} value={learner.id}>
-                    {learner.admission_number} · {learner.first_name} {learner.last_name}
-                  </option>
-                ))}
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-slate-600">
+                Filter by class / stream
+                <select
+                  className={fieldClass}
+                  value={sickbayClassFilter}
+                  onChange={(event) => setSickbayClassFilter(event.target.value)}
+                >
+                  <option value="">All classes ({data.learners.length})</option>
+                  {classOptions.map((cls) => (
+                    <option key={cls} value={cls}>{cls}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-600">
+                Search learner name or adm no.
+                <div className="relative mt-1.5">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-3 text-slate-400" />
+                  <input
+                    type="search"
+                    placeholder="e.g. Njeru or 001/26"
+                    className="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    value={sickbaySearch}
+                    onChange={(event) => setSickbaySearch(event.target.value)}
+                  />
+                </div>
+              </label>
+            </div>
+
+            <label className="mt-3 block text-sm font-medium text-slate-700">
+              Learner ({filteredSickbayLearners.length} matching)
+              <select
+                className={fieldClass}
+                required
+                value={learnerId}
+                onChange={(event) => {
+                  setLearnerId(event.target.value);
+                  setAllergyAcknowledged(false);
+                }}
+              >
+                {filteredSickbayLearners.length ? (
+                  filteredSickbayLearners.map((learner) => {
+                    const cls = formatClassName(learner);
+                    return (
+                      <option key={learner.id} value={learner.id}>
+                        {learner.admission_number} · {learner.first_name} {learner.last_name}{cls ? ` · ${cls}` : ''}
+                      </option>
+                    );
+                  })
+                ) : (
+                  <option value="">No matching learners</option>
+                )}
               </select>
             </label>
 
@@ -363,7 +532,7 @@ export default function WelfarePage() {
               <input className="mt-1 accent-[#065F46]" type="checkbox" checked={notifyParent} onChange={(event) => setNotifyParent(event.target.checked)} />
               Send guardian alert automatically (WhatsApp Cloud / SMS) or prepare WhatsApp link.
             </label>
-            <button disabled={saving || !data.learners.length} className="mt-5 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+            <button disabled={saving || !filteredSickbayLearners.length} className="mt-5 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
               {saving ? 'Saving…' : 'Save sickbay visit'}
             </button>
           </form>
@@ -373,6 +542,7 @@ export default function WelfarePage() {
             <div className="mt-4 space-y-3">
               {data.sickbayLogs.length ? data.sickbayLogs.map((log) => {
                 const learner = data.learners.find((item) => item.id === log.learner_id);
+                const cls = learner ? formatClassName(learner) : '';
                 const guardian = relatedOne(learner?.guardian);
                 const childName = learner ? `${learner.first_name} ${learner.last_name}`.trim() : 'your child';
                 const waText = `${schoolName}: Hello ${guardian?.full_name || 'Parent'}, ${childName} visited the school sickbay (${log.symptoms}). Treatment given: ${log.treatment_given}. Please contact the school office if needed.`;
@@ -382,7 +552,10 @@ export default function WelfarePage() {
                   <article key={log.id} className="rounded-lg border border-slate-200 p-4">
                     <div className="flex flex-col justify-between gap-2 sm:flex-row">
                       <div>
-                        <p className="font-semibold text-slate-900">{learner ? `${learner.first_name} ${learner.last_name}` : 'Learner record'}</p>
+                        <p className="font-semibold text-slate-900">
+                          {learner ? `${learner.first_name} ${learner.last_name}` : 'Learner record'}
+                          {cls ? <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{cls}</span> : null}
+                        </p>
                         <p className="text-xs text-slate-500">
                           {new Date(log.visited_at).toLocaleString()}
                           {guardian ? ` · Guardian: ${guardian.full_name} (${guardian.phone_e164})` : ''}
@@ -444,33 +617,99 @@ export default function WelfarePage() {
             <section className="rounded-xl border border-slate-200 bg-white p-5">
               <h2 className="text-lg font-bold text-[#0F172A]">Issue a book</h2>
               <form onSubmit={issueBook} className="mt-4 space-y-4">
-                <label className="block text-sm font-medium text-slate-700">
-                  Available book
-                  <select className={fieldClass} required value={issueBookId} onChange={(event) => setIssueBookId(event.target.value)}>
-                    <option value="">Select a book</option>
-                    {data.books.filter((book) => book.available_copies > 0).map((book) => (
-                      <option key={book.id} value={book.id}>{book.title} · {book.available_copies} available</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-sm font-medium text-slate-700">
-                  Learner
-                  <select className={fieldClass} required value={issueLearnerId} onChange={(event) => setIssueLearnerId(event.target.value)}>
-                    <option value="">Select a learner</option>
-                    {data.learners.map((learner) => (
-                      <option key={learner.id} value={learner.id}>{learner.admission_number} · {learner.first_name} {learner.last_name}</option>
-                    ))}
-                  </select>
-                </label>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">
+                    Search available books (title, author, or ISBN)
+                    <div className="relative mt-1.5">
+                      <Search size={15} className="pointer-events-none absolute left-3 top-3 text-slate-400" />
+                      <input
+                        type="search"
+                        placeholder="e.g. Kiswahili, Kamau, or 978..."
+                        className="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                        value={bookSearch}
+                        onChange={(event) => setBookSearch(event.target.value)}
+                      />
+                    </div>
+                  </label>
+                  <label className="mt-2.5 block text-sm font-medium text-slate-700">
+                    Available book ({filteredAvailableBooks.length} matching)
+                    <select className={fieldClass} required value={issueBookId} onChange={(event) => setIssueBookId(event.target.value)}>
+                      <option value="">Select a book</option>
+                      {filteredAvailableBooks.map((book) => (
+                        <option key={book.id} value={book.id}>
+                          {book.title} ({book.author}) · {book.available_copies} available
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="border-t border-slate-100 pt-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-medium text-slate-600">
+                      Filter learner by class
+                      <select
+                        className={fieldClass}
+                        value={libraryClassFilter}
+                        onChange={(event) => setLibraryClassFilter(event.target.value)}
+                      >
+                        <option value="">All classes ({data.learners.length})</option>
+                        {classOptions.map((cls) => (
+                          <option key={cls} value={cls}>{cls}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-medium text-slate-600">
+                      Search learner name / adm no.
+                      <div className="relative mt-1.5">
+                        <Search size={15} className="pointer-events-none absolute left-3 top-3 text-slate-400" />
+                        <input
+                          type="search"
+                          placeholder="e.g. Njeru or 001/26"
+                          className="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                          value={libraryLearnerSearch}
+                          onChange={(event) => setLibraryLearnerSearch(event.target.value)}
+                        />
+                      </div>
+                    </label>
+                  </div>
+                  <label className="mt-2.5 block text-sm font-medium text-slate-700">
+                    Learner ({filteredLibraryLearners.length} matching)
+                    <select className={fieldClass} required value={issueLearnerId} onChange={(event) => setIssueLearnerId(event.target.value)}>
+                      <option value="">Select a learner</option>
+                      {filteredLibraryLearners.map((learner) => {
+                        const cls = formatClassName(learner);
+                        return (
+                          <option key={learner.id} value={learner.id}>
+                            {learner.admission_number} · {learner.first_name} {learner.last_name}{cls ? ` · ${cls}` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                </div>
+
                 <label className="block text-sm font-medium text-slate-700">Due date<input className={fieldClass} type="date" min={localDate()} required value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
                 <button disabled={saving || !issueBookId || !issueLearnerId} className="rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Issue book</button>
               </form>
             </section>
 
             <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 p-5">
-                <h2 className="text-lg font-bold text-[#0F172A]">Loans &amp; overdue tracking</h2>
-                <p className="mt-1 text-sm text-slate-500">Send instant WhatsApp or SMS overdue reminders to guardians.</p>
+              <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center">
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F172A]">Loans &amp; overdue tracking</h2>
+                  <p className="mt-1 text-sm text-slate-500">Send instant WhatsApp or SMS overdue reminders to guardians.</p>
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-3 text-slate-400" />
+                  <input
+                    type="search"
+                    placeholder="Filter loans by learner or book…"
+                    className="block w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                    value={loanSearch}
+                    onChange={(event) => setLoanSearch(event.target.value)}
+                  />
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -478,7 +717,7 @@ export default function WelfarePage() {
                     <tr><th className="px-4 py-3">Book / learner</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Actions</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.loans.map((loan) => {
+                    {filteredLoans.map((loan) => {
                       const book = relatedOne(loan.book);
                       const learner = relatedOne(loan.learner);
                       const guardian = relatedOne(learner?.guardian);
@@ -520,7 +759,7 @@ export default function WelfarePage() {
                         </tr>
                       );
                     })}
-                    {!data.loans.length && <tr><td colSpan={4} className="px-4 py-10 text-center text-slate-500">No library loans recorded.</td></tr>}
+                    {!filteredLoans.length && <tr><td colSpan={4} className="px-4 py-10 text-center text-slate-500">No matching library loans recorded.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -528,13 +767,25 @@ export default function WelfarePage() {
           </div>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 p-5"><h2 className="text-lg font-bold text-[#0F172A]">Library inventory</h2></div>
+            <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center">
+              <h2 className="text-lg font-bold text-[#0F172A]">Library inventory ({filteredInventoryBooks.length})</h2>
+              <div className="relative w-full sm:w-72">
+                <Search size={15} className="pointer-events-none absolute left-3 top-3 text-slate-400" />
+                <input
+                  type="search"
+                  placeholder="Search title, author, or ISBN…"
+                  className="block w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                  value={inventorySearch}
+                  onChange={(event) => setInventorySearch(event.target.value)}
+                />
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Title</th><th className="px-5 py-3">Author</th><th className="px-5 py-3">ISBN</th><th className="px-5 py-3">Available</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
-                  {data.books.map((book) => <tr key={book.id}><td className="px-5 py-3 font-medium text-slate-800">{book.title}</td><td className="px-5 py-3">{book.author}</td><td className="px-5 py-3">{book.isbn ?? '—'}</td><td className="px-5 py-3">{book.available_copies} / {book.total_copies}</td></tr>)}
-                  {!data.books.length && <tr><td colSpan={4} className="px-5 py-10 text-center text-slate-500">No books in the inventory yet.</td></tr>}
+                  {filteredInventoryBooks.map((book) => <tr key={book.id}><td className="px-5 py-3 font-medium text-slate-800">{book.title}</td><td className="px-5 py-3">{book.author}</td><td className="px-5 py-3">{book.isbn ?? '—'}</td><td className="px-5 py-3">{book.available_copies} / {book.total_copies}</td></tr>)}
+                  {!filteredInventoryBooks.length && <tr><td colSpan={4} className="px-5 py-10 text-center text-slate-500">No matching books in the inventory.</td></tr>}
                 </tbody>
               </table>
             </div>
