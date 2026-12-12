@@ -252,7 +252,7 @@ export default function LessonPlansPage() {
       || left.term.localeCompare(right.term)
       || left.week_number - right.week_number,
     );
-  const isTeacher = data.role === 'teacher';
+  const isTeacher = data.role === 'teacher' || data.role === 'admin' || data.role === 'principal';
   const isAdministrator = data.role === 'admin' || data.role === 'principal';
 
   async function submitRecord(type: 'lesson_plan' | 'scheme' | 'record', id: string, fields: object) {
@@ -441,7 +441,7 @@ export default function LessonPlansPage() {
               <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">Lesson Plans &amp; Schemes</h1>
               <p className="mt-2 text-sm text-slate-600">KICD-aligned CBC planning, termly schemes, and weekly records of work.</p>
             </div>
-            {isAdministrator && <span className="rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">Read-only review access</span>}
+            {isAdministrator && <span className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Full admin &amp; sign-off access</span>}
           </header>
 
           {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}

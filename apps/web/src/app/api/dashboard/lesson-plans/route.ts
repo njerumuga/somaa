@@ -118,7 +118,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const staff = await getStaffContext(['teacher']);
+  const staff = await getStaffContext(['teacher', 'admin', 'principal']);
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -177,18 +177,25 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Teaching record is invalid.' }, { status: 400 });
   }
-  const staff = await getStaffContext(['teacher']);
+  const staff = await getStaffContext(['teacher', 'admin', 'principal']);
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
 
   const { type, id, ...fields } = parsed.data;
   const supabase = createSupabaseAdminClient();
+  const isAdminOrPrincipal = staff.role === 'admin' || staff.role === 'principal';
   const result = type === 'lesson_plan'
-    ? await supabase.from('lesson_plans').update(fields).eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle()
+    ? await (isAdminOrPrincipal
+        ? supabase.from('lesson_plans').update(fields).eq('id', id).eq('school_id', staff.schoolId).select('id').maybeSingle()
+        : supabase.from('lesson_plans').update(fields).eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle())
     : type === 'scheme'
-      ? await supabase.from('schemes_of_work').update(fields).eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle()
-      : await supabase.from('records_of_work').update(fields).eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).is('signed_at', null).select('id').maybeSingle();
+      ? await (isAdminOrPrincipal
+          ? supabase.from('schemes_of_work').update(fields).eq('id', id).eq('school_id', staff.schoolId).select('id').maybeSingle()
+          : supabase.from('schemes_of_work').update(fields).eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle())
+      : await (isAdminOrPrincipal
+          ? supabase.from('records_of_work').update(fields).eq('id', id).eq('school_id', staff.schoolId).select('id').maybeSingle()
+          : supabase.from('records_of_work').update(fields).eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).is('signed_at', null).select('id').maybeSingle());
 
   if (result.error) {
     console.error('Teaching record update failed:', result.error.message);
@@ -201,7 +208,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const staff = await getStaffContext(['teacher']);
+  const staff = await getStaffContext(['teacher', 'admin', 'principal']);
   if (staff.authorized === false) {
     return NextResponse.json({ error: staff.message }, { status: staff.status });
   }
@@ -219,11 +226,18 @@ export async function DELETE(request: Request) {
 
   const { type, id } = parsed.data;
   const supabase = createSupabaseAdminClient();
+  const isAdminOrPrincipal = staff.role === 'admin' || staff.role === 'principal';
   const result = type === 'lesson_plan'
-    ? await supabase.from('lesson_plans').delete().eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle()
+    ? await (isAdminOrPrincipal
+        ? supabase.from('lesson_plans').delete().eq('id', id).eq('school_id', staff.schoolId).select('id').maybeSingle()
+        : supabase.from('lesson_plans').delete().eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle())
     : type === 'scheme'
-      ? await supabase.from('schemes_of_work').delete().eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle()
-      : await supabase.from('records_of_work').delete().eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).is('signed_at', null).select('id').maybeSingle();
+      ? await (isAdminOrPrincipal
+          ? supabase.from('schemes_of_work').delete().eq('id', id).eq('school_id', staff.schoolId).select('id').maybeSingle()
+          : supabase.from('schemes_of_work').delete().eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).select('id').maybeSingle())
+      : await (isAdminOrPrincipal
+          ? supabase.from('records_of_work').delete().eq('id', id).eq('school_id', staff.schoolId).select('id').maybeSingle()
+          : supabase.from('records_of_work').delete().eq('id', id).eq('school_id', staff.schoolId).eq('teacher_user_id', staff.userId).is('signed_at', null).select('id').maybeSingle());
 
   if (result.error) {
     console.error('Teaching record delete failed:', result.error.message);
