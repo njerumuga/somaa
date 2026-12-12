@@ -3,6 +3,7 @@
 import {
   CalendarClock,
   CheckCircle2,
+  Download,
   LoaderCircle,
   Lock,
   Plus,
@@ -12,16 +13,19 @@ import {
   Sparkles,
   Trash2,
   Unlock,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
 type SlotType = 'lesson' | 'break' | 'lunch' | 'assembly' | 'clubs' | 'games';
+type AvailabilityWindow = 'any' | 'morning_only' | 'afternoon_only';
 
 interface Stream {
   id: string;
   grade_level: string;
   stream_name: string;
+  class_teacher_id?: string | null;
 }
 
 interface Teacher {
@@ -51,6 +55,8 @@ interface SubjectLoad {
   lessons_per_week: number;
   double_lessons: number;
   preferred_room: string | null;
+  availability_window?: AvailabilityWindow;
+  unavailable_days?: number[];
 }
 
 interface TimetableEntry {
@@ -81,6 +87,12 @@ const DAYS: Array<{ value: number; label: string; short: string }> = [
   { value: 6, label: 'Saturday', short: 'Sat' },
 ];
 
+const AVAILABILITY_LABELS: Record<AvailabilityWindow, string> = {
+  any: 'Any Time (Full Day)',
+  morning_only: 'Morning Only (Before Lunch)',
+  afternoon_only: 'Afternoon Only (After Lunch)',
+};
+
 const SLOT_TYPE_META: Record<SlotType, { label: string; badge: string }> = {
   lesson: { label: 'Teaching Lesson', badge: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   break: { label: 'Tea / Short Break', badge: 'bg-amber-50 text-amber-800 border-amber-200' },
@@ -98,6 +110,7 @@ function fmtTime(t: string) {
 }
 
 export default function TimetablePage() {
+  const [schoolName, setSchoolName] = useState('School');
   const [canManage, setCanManage] = useState(false);
   const [currentUserId, setCurrentUserId] = useState('');
   const [role, setRole] = useState('');
@@ -112,6 +125,7 @@ export default function TimetablePage() {
   const [selectedStreamId, setSelectedStreamId] = useState('');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
   const [masterDay, setMasterDay] = useState(1);
+  const [fillFullWeek, setFillFullWeek] = useState(true);
 
   const [bellDay, setBellDay] = useState(1);
   const [bellPeriod, setBellPeriod] = useState(1);
@@ -128,6 +142,15 @@ export default function TimetablePage() {
   const [loadWeekly, setLoadWeekly] = useState(5);
   const [loadDoubles, setLoadDoubles] = useState(0);
   const [loadRoom, setLoadRoom] = useState('');
+  const [loadAvailability, setLoadAvailability] = useState<AvailabilityWindow>('any');
+  const [loadUnavailDays, setLoadUnavailDays] = useState<number[]>([]);
+
+  // Quick add new teacher state
+  const [showNewTeacher, setShowNewTeacher] = useState(false);
+  const [newTeacherName, setNewTeacherName] = useState('');
+  const [newTeacherEmail, setNewTeacherEmail] = useState('');
+  const [newTeacherPhone, setNewTeacherPhone] = useState('');
+  const [newTeacherTsc, setNewTeacherTsc] = useState('');
 
   const [reliefDay, setReliefDay] = useState(1);
   const [reliefPeriod, setReliefPeriod] = useState(2);
@@ -146,6 +169,7 @@ export default function TimetablePage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load timetable.');
 
+      setSchoolName(result.schoolName || 'School');
       setCanManage(result.canManage);
       setCurrentUserId(result.currentUserId);
       setRole(result.role);
@@ -155,9 +179,17 @@ export default function TimetablePage() {
       setLoads(result.loads ?? []);
       setEntries(result.entries ?? []);
 
-      if (result.streams?.length && !selectedStreamId) {
-        setSelectedStreamId(result.streams[0].id);
-        setLoadStreamId(result.streams[0].id);
+      if (result.streams?.length) {
+        // Default to a stream that already has timetable entries if current selection has none
+        const populatedStream = result.streams.find((s: Stream) =>
+          (result.entries ?? []).some((e: TimetableEntry) => e.stream_id === s.id),
+        );
+        if (!selectedStreamId) {
+          setSelectedStreamId((populatedStream ?? result.streams[0]).id);
+        }
+        if (!loadStreamId) {
+          setLoadStreamId(result.streams[0].id);
+        }
       }
       if (result.role === 'teacher' && result.currentUserId) {
         setViewMode('teacher');
@@ -173,7 +205,7 @@ export default function TimetablePage() {
     } finally {
       setLoading(false);
     }
-  }, [loadTeacherId, selectedStreamId, selectedTeacherId]);
+  }, [loadStreamId, loadTeacherId, selectedStreamId, selectedTeacherId]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -205,8 +237,10 @@ export default function TimetablePage() {
       if (!response.ok) throw new Error(result.error || 'Timetable action failed.');
       if (successMsg) setNotice(successMsg);
       await loadWorkspace();
+      return result;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Timetable action failed.');
+      return null;
     } finally {
       setBusy(false);
     }
@@ -221,14 +255,14 @@ export default function TimetablePage() {
       const response = await fetch('/api/dashboard/timetable/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ preserveLocked: true }),
+        body: JSON.stringify({ preserveLocked: true, fillFullWeek }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not generate timetable.');
 
       setUnplaced(result.unplaced ?? []);
       setNotice(
-        `Generated ${result.stats.totalPlaced} of ${result.stats.totalRequested} lessons with 0 teacher or stream collisions.`,
+        `Generated ${result.stats.totalPlaced} total periods (${result.stats.totalRequested} core subject lessons) with 0 teacher or stream collisions.`,
       );
       setTab('grid');
       await loadWorkspace();
@@ -270,11 +304,129 @@ export default function TimetablePage() {
         lessons_per_week: Number(loadWeekly),
         double_lessons: Number(loadDoubles),
         preferred_room: loadRoom || null,
+        availability_window: loadAvailability,
+        unavailable_days: loadUnavailDays,
       },
       `Saved ${loadSubject} (${loadWeekly} lessons/week).`,
     );
     setLoadSubject('');
     setLoadRoom('');
+  }
+
+  async function submitNewTeacher(event: FormEvent) {
+    event.preventDefault();
+    const res = await postAction(
+      {
+        action: 'quick_add_teacher',
+        full_name: newTeacherName,
+        email: newTeacherEmail,
+        phone: newTeacherPhone,
+        tsc_number: newTeacherTsc || null,
+      },
+    );
+    if (res?.ok && res.teacherId) {
+      setLoadTeacherId(res.teacherId);
+      setNotice(`Added ${newTeacherName} (Temp password: ${res.tempPassword}). Assign their subjects below and click Auto-Generate.`);
+      setNewTeacherName('');
+      setNewTeacherEmail('');
+      setNewTeacherPhone('');
+      setNewTeacherTsc('');
+      setShowNewTeacher(false);
+    }
+  }
+
+  function toggleUnavailDay(dayVal: number) {
+    setLoadUnavailDays((prev) =>
+      prev.includes(dayVal) ? prev.filter((d) => d !== dayVal) : [...prev, dayVal],
+    );
+  }
+
+  function downloadCsv() {
+    if (!bellSlots.length) return;
+    const rows: string[][] = [];
+
+    if (viewMode === 'stream' || viewMode === 'teacher') {
+      const targetStream = streamMap.get(selectedStreamId);
+      const targetTeacher = teacherMap.get(selectedTeacherId);
+      const title =
+        viewMode === 'stream'
+          ? `${schoolName} - ${targetStream ? `${targetStream.grade_level} ${targetStream.stream_name}` : 'Class'} Timetable`
+          : `${schoolName} - ${targetTeacher?.full_name ?? 'Teacher'} Timetable`;
+
+      rows.push([title]);
+      rows.push(['Period', 'Time', ...activeDays.map((d) => d.label)]);
+
+      for (const period of periodNumbers) {
+        const sample = bellSlots.find((b) => b.period_index === period);
+        const row = [
+          sample?.label ?? `Period ${period}`,
+          sample ? `${fmtTime(sample.start_time)}-${fmtTime(sample.end_time)}` : '',
+        ];
+
+        for (const day of activeDays) {
+          const bell = bellSlots.find((b) => b.day_of_week === day.value && b.period_index === period);
+          if (!bell) {
+            row.push('');
+            continue;
+          }
+          if (bell.slot_type !== 'lesson') {
+            const duty = bell.teacher_id ? teacherMap.get(bell.teacher_id)?.full_name : '';
+            row.push(duty ? `${bell.label} (${duty})` : bell.label);
+            continue;
+          }
+          const entry =
+            viewMode === 'stream'
+              ? entries.find((e) => e.day_of_week === day.value && e.period_index === period && e.stream_id === selectedStreamId)
+              : entries.find((e) => e.day_of_week === day.value && e.period_index === period && e.teacher_id === selectedTeacherId);
+
+          if (!entry) {
+            row.push(viewMode === 'teacher' ? 'Free' : '');
+          } else if (viewMode === 'stream') {
+            const tName = teacherMap.get(entry.teacher_id)?.full_name ?? '';
+            row.push(`${entry.subject_name} (${tName}${entry.room_name ? ` - ${entry.room_name}` : ''})`);
+          } else {
+            const st = streamMap.get(entry.stream_id);
+            row.push(`${entry.subject_name} (${st ? `${st.grade_level} ${st.stream_name}` : ''})`);
+          }
+        }
+        rows.push(row);
+      }
+    } else {
+      const dayLabel = activeDays.find((d) => d.value === masterDay)?.label ?? 'Day';
+      rows.push([`${schoolName} - Master School Timetable (${dayLabel})`]);
+      rows.push(['Time', 'Period', ...streams.map((s) => `${s.grade_level} ${s.stream_name}`)]);
+
+      for (const period of periodNumbers) {
+        const bell = bellSlots.find((b) => b.day_of_week === masterDay && b.period_index === period);
+        if (!bell) continue;
+        if (bell.slot_type !== 'lesson') {
+          rows.push([`${fmtTime(bell.start_time)}-${fmtTime(bell.end_time)}`, bell.label, ...streams.map(() => bell.label)]);
+          continue;
+        }
+        const row = [`${fmtTime(bell.start_time)}-${fmtTime(bell.end_time)}`, bell.label];
+        for (const stream of streams) {
+          const entry = entries.find((e) => e.day_of_week === masterDay && e.period_index === period && e.stream_id === stream.id);
+          if (!entry) {
+            row.push('');
+          } else {
+            const tName = teacherMap.get(entry.teacher_id)?.full_name ?? '';
+            row.push(`${entry.subject_name} (${tName})`);
+          }
+        }
+        rows.push(row);
+      }
+    }
+
+    const csvContent = rows
+      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `somaa-timetable-${viewMode}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   const reliefAnalysis = useMemo(() => {
@@ -311,26 +463,41 @@ export default function TimetablePage() {
     [loads],
   );
 
+  const activeStream = streamMap.get(selectedStreamId);
+  const activeStreamClassTeacher = activeStream?.class_teacher_id
+    ? teacherMap.get(activeStream.class_teacher_id)
+    : null;
+  const activeTeacher = teacherMap.get(selectedTeacherId);
+
   return (
     <div className="mx-auto max-w-7xl">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      {/* Screen Header */}
+      <div className="print:hidden flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm font-semibold text-[#D97706]">ACADEMIC OPERATIONS</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">
             Collision-Free Timetabler
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Configure your school bell, breaks, lunch, clubs &amp; games, assign teacher subject loads, and generate a zero-collision timetable.
+            Configure your school bell, breaks, lunch, clubs &amp; games, set teacher availability &amp; subject loads, and print classroom wall charts.
           </p>
         </div>
 
-        <div className="print:hidden flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={downloadCsv}
+            disabled={!bellSlots.length}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download size={16} /> Download CSV
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
-            <Printer size={16} /> Print Timetable
+            <Printer size={16} /> Print Wall Chart
           </button>
           {canManage && (
             <button
@@ -346,7 +513,30 @@ export default function TimetablePage() {
         </div>
       </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Classroom Wall-Chart Print Header (Visible only when printing / saving as PDF) */}
+      <div className="hidden print:block mb-4 border-b-2 border-slate-900 pb-3">
+        <div className="flex items-end justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-slate-600">{schoolName}</p>
+            <h2 className="mt-1 text-2xl font-extrabold text-slate-900">
+              {viewMode === 'stream' && activeStream
+                ? `CLASS TIMETABLE — ${activeStream.grade_level.toUpperCase()} (${activeStream.stream_name.toUpperCase()})`
+                : viewMode === 'teacher' && activeTeacher
+                  ? `TEACHER TIMETABLE — ${activeTeacher.full_name.toUpperCase()}`
+                  : `MASTER SCHOOL TIMETABLE — ${activeDays.find((d) => d.value === masterDay)?.label.toUpperCase() ?? ''}`}
+            </h2>
+          </div>
+          <div className="text-right text-xs text-slate-700">
+            {viewMode === 'stream' && activeStreamClassTeacher && (
+              <p className="font-semibold">Class Teacher: {activeStreamClassTeacher.full_name}</p>
+            )}
+            <p>Generated via Somaa Academic Operations</p>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="print:hidden mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-xs font-semibold uppercase text-slate-500">Streams Covered</p>
           <p className="mt-1 text-2xl font-bold text-[#0F172A]">{streams.length}</p>
@@ -356,11 +546,11 @@ export default function TimetablePage() {
           <p className="mt-1 text-2xl font-bold text-[#0F172A]">{bellSlots.length}</p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-semibold uppercase text-slate-500">Requested Lessons / Wk</p>
+          <p className="text-xs font-semibold uppercase text-slate-500">Core Subject Lessons / Wk</p>
           <p className="mt-1 text-2xl font-bold text-[#0F172A]">{totalWeeklyLessons}</p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-semibold uppercase text-slate-500">Scheduled Lessons</p>
+          <p className="text-xs font-semibold uppercase text-slate-500">Total Scheduled Periods</p>
           <div className="mt-1 flex items-center gap-2">
             <p className="text-2xl font-bold text-[#065F46]">{entries.length}</p>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
@@ -370,11 +560,11 @@ export default function TimetablePage() {
         </div>
       </div>
 
-      {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="print:hidden mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="print:hidden mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
       {unplaced.length > 0 && (
-        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="print:hidden mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p className="font-bold">Some lessons could not be placed without a collision:</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {unplaced.map((item, idx) => {
@@ -395,11 +585,11 @@ export default function TimetablePage() {
 
       <div className="print:hidden mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { id: 'grid', label: 'Timetable Grid' },
+          { id: 'grid', label: 'Timetable Grid & Wall Chart' },
           ...(canManage
             ? [
                 { id: 'bell', label: '1. Bell, Breaks, Clubs & Games' },
-                { id: 'loads', label: '2. Subjects & Teacher Loads' },
+                { id: 'loads', label: '2. Teachers, Subjects & Availability' },
                 { id: 'relief', label: 'Relief / Cover Finder' },
               ]
             : []),
@@ -428,7 +618,7 @@ export default function TimetablePage() {
           <div className="print:hidden flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">
               {[
-                { id: 'stream', label: 'By Class / Stream' },
+                { id: 'stream', label: 'Class Wall Chart (By Stream)' },
                 { id: 'teacher', label: role === 'teacher' ? 'My Teaching Timetable' : 'By Teacher' },
                 { id: 'master', label: 'Master School Grid (Daily)' },
               ].map((mode) => (
@@ -506,10 +696,10 @@ export default function TimetablePage() {
               </p>
             </div>
           ) : viewMode === 'master' ? (
-            <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white print:mt-0 print:rounded-none print:border-slate-900">
               <table className="min-w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 print:border-slate-900">
                     <th className="px-3 py-3 font-bold">Time / Period</th>
                     {streams.map((s) => (
                       <th key={s.id} className="px-3 py-3 font-bold">
@@ -518,7 +708,7 @@ export default function TimetablePage() {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 print:divide-slate-400">
                   {periodNumbers.map((period) => {
                     const bell = bellSlots.find(
                       (b) => b.day_of_week === masterDay && b.period_index === period,
@@ -563,7 +753,7 @@ export default function TimetablePage() {
                           return (
                             <td key={stream.id} className="px-3 py-2.5 align-top">
                               {entry ? (
-                                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2">
+                                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2 print:border-slate-300 print:bg-white">
                                   <div className="font-bold text-[#0F172A]">{entry.subject_name}</div>
                                   <div className="mt-0.5 text-[11px] text-slate-600">
                                     {teacher?.full_name ?? 'Teacher'}
@@ -575,7 +765,7 @@ export default function TimetablePage() {
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-slate-400">—</span>
+                                <span className="text-slate-400">No subjects assigned</span>
                               )}
                             </td>
                           );
@@ -587,10 +777,10 @@ export default function TimetablePage() {
               </table>
             </div>
           ) : (
-            <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white print:mt-0 print:rounded-none print:border-slate-900">
               <table className="min-w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 print:border-slate-900">
                     <th className="w-36 px-3 py-3 font-bold">Period &amp; Time</th>
                     {activeDays.map((day) => (
                       <th key={day.value} className="px-3 py-3 font-bold">
@@ -599,7 +789,7 @@ export default function TimetablePage() {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 print:divide-slate-400">
                   {periodNumbers.map((period) => {
                     const sampleBell =
                       bellSlots.find((b) => b.day_of_week === activeDays[0]?.value && b.period_index === period) ??
@@ -667,7 +857,7 @@ export default function TimetablePage() {
                           if (!entry) {
                             return (
                               <td key={day.value} className="px-3 py-2.5 text-slate-400">
-                                {viewMode === 'teacher' ? 'Free period' : '—'}
+                                {viewMode === 'teacher' ? 'Free period' : 'Assign subjects in Tab 2'}
                               </td>
                             );
                           }
@@ -677,7 +867,7 @@ export default function TimetablePage() {
 
                           return (
                             <td key={day.value} className="px-3 py-2.5 align-top">
-                              <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-2.5">
+                              <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-2.5 print:border-slate-300 print:bg-white">
                                 <div className="flex items-start justify-between gap-1">
                                   <span className="font-bold text-[#0F172A]">{entry.subject_name}</span>
                                   {canManage && (
@@ -720,6 +910,12 @@ export default function TimetablePage() {
               </table>
             </div>
           )}
+
+          {/* Printable Wall-Chart Signature Footer */}
+          <div className="hidden print:mt-6 print:flex print:items-center print:justify-between print:text-xs print:text-slate-700">
+            <div>Class Teacher Signature: ___________________________</div>
+            <div>Deputy Principal / D.O.S Approval: ___________________________</div>
+          </div>
         </section>
       ) : tab === 'bell' && canManage ? (
         <section className="mt-6 space-y-6">
@@ -879,25 +1075,107 @@ export default function TimetablePage() {
                     </tr>
                   );
                 })}
-                {bellSlots.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                      No bell slots yet. Use one of the quick presets above or add slots manually.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
         </section>
       ) : tab === 'loads' && canManage ? (
         <section className="mt-6 space-y-6">
+          {/* Quick Add New Teacher Banner */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-bold text-[#0F172A]">New Teacher Joined?</h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Add a new teacher right here, assign their subject &amp; class below, and click Auto-Generate to update the whole school timetable immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewTeacher((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-[#065F46] hover:bg-emerald-100"
+              >
+                <UserPlus size={15} /> {showNewTeacher ? 'Close Form' : 'Quick Add Teacher'}
+              </button>
+            </div>
+
+            {showNewTeacher && (
+              <form onSubmit={(e) => void submitNewTeacher(e)} className="mt-4 border-t border-slate-100 pt-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Full Name
+                    <input
+                      required
+                      placeholder="e.g. Mr. Samuel Kiprop"
+                      className={fieldClass}
+                      value={newTeacherName}
+                      onChange={(e) => setNewTeacherName(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Email
+                    <input
+                      type="email"
+                      required
+                      placeholder="teacher@school.ac.ke"
+                      className={fieldClass}
+                      value={newTeacherEmail}
+                      onChange={(e) => setNewTeacherEmail(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Phone
+                    <input
+                      required
+                      placeholder="+254712345678"
+                      className={fieldClass}
+                      value={newTeacherPhone}
+                      onChange={(e) => setNewTeacherPhone(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    TSC Number (optional)
+                    <input
+                      placeholder="TSC-123456"
+                      className={fieldClass}
+                      value={newTeacherTsc}
+                      onChange={(e) => setNewTeacherTsc(e.target.value)}
+                    />
+                  </label>
+                  <div className="flex items-end">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#065F46] px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      <UserPlus size={14} /> Save Teacher
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+
           <form onSubmit={submitSubjectLoad} className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="font-bold text-[#0F172A]">Assign Subject &amp; Teacher Weekly Load</h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Choose the stream, subject/learning area, teacher, and how many lessons per week they teach.
-            </p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-bold text-[#0F172A]">Assign Subject, Teacher Load &amp; Availability</h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Restrict a teacher to Morning Only, Afternoon Only, or specific days if they are part-time or visiting.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={fillFullWeek}
+                  onChange={(e) => setFillFullWeek(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#065F46]"
+                />
+                Auto-fill remaining class periods with Library / Prep (zero blank dashes)
+              </label>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-xs font-semibold text-slate-700">
                 Class / Stream
                 <select
@@ -940,6 +1218,18 @@ export default function TimetablePage() {
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-700">
+                Teacher Availability Window
+                <select
+                  className={fieldClass}
+                  value={loadAvailability}
+                  onChange={(e) => setLoadAvailability(e.target.value as AvailabilityWindow)}
+                >
+                  <option value="any">Any Time (Full Day)</option>
+                  <option value="morning_only">Morning Only (Before Lunch)</option>
+                  <option value="afternoon_only">Afternoon Only (After Lunch)</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
                 Lessons / Week
                 <input
                   type="number"
@@ -973,14 +1263,44 @@ export default function TimetablePage() {
                   onChange={(e) => setLoadRoom(e.target.value)}
                 />
               </label>
+              <div className="text-xs font-semibold text-slate-700">
+                <span>Days Off / Unavailable</span>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {DAYS.slice(0, 5).map((d) => {
+                    const active = loadUnavailDays.includes(d.value);
+                    return (
+                      <button
+                        key={d.value}
+                        type="button"
+                        onClick={() => toggleUnavailDay(d.value)}
+                        className={`rounded px-2 py-1 text-[11px] font-bold ${
+                          active
+                            ? 'bg-red-100 text-red-800 ring-1 ring-red-300'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {d.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap gap-3">
               <button
                 type="submit"
                 disabled={busy || !streams.length || !teachers.length}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
                 <Plus size={16} /> Save Subject Allocation
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void generateTimetable()}
+                className="inline-flex items-center gap-2 rounded-lg border border-[#065F46] bg-emerald-50 px-4 py-2 text-sm font-semibold text-[#065F46] hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <Sparkles size={16} /> Save &amp; Regenerate Now
               </button>
             </div>
           </form>
@@ -992,8 +1312,8 @@ export default function TimetablePage() {
                   <th className="px-4 py-3 font-bold">Stream</th>
                   <th className="px-4 py-3 font-bold">Subject</th>
                   <th className="px-4 py-3 font-bold">Teacher</th>
+                  <th className="px-4 py-3 font-bold">Availability</th>
                   <th className="px-4 py-3 font-bold">Lessons / Wk</th>
-                  <th className="px-4 py-3 font-bold">Doubles</th>
                   <th className="px-4 py-3 font-bold">Room</th>
                   <th className="px-4 py-3 font-bold text-right">Action</th>
                 </tr>
@@ -1002,6 +1322,10 @@ export default function TimetablePage() {
                 {loads.map((load) => {
                   const st = streamMap.get(load.stream_id);
                   const tr = teacherMap.get(load.teacher_id);
+                  const avail = load.availability_window ?? 'any';
+                  const offDays = (load.unavailable_days ?? [])
+                    .map((d) => DAYS.find((x) => x.value === d)?.short)
+                    .filter(Boolean);
                   return (
                     <tr key={load.id}>
                       <td className="px-4 py-2.5 font-semibold text-slate-800">
@@ -1009,8 +1333,15 @@ export default function TimetablePage() {
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-800">{load.subject_name}</td>
                       <td className="px-4 py-2.5 text-slate-700">{tr?.full_name ?? 'Teacher'}</td>
-                      <td className="px-4 py-2.5 font-semibold text-[#065F46]">{load.lessons_per_week}</td>
-                      <td className="px-4 py-2.5 text-slate-600">{load.double_lessons}</td>
+                      <td className="px-4 py-2.5 text-slate-600">
+                        <div>{AVAILABILITY_LABELS[avail]}</div>
+                        {offDays.length > 0 && (
+                          <div className="text-[10px] font-semibold text-red-700">Off: {offDays.join(', ')}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold text-[#065F46]">
+                        {load.lessons_per_week} {load.double_lessons > 0 ? `(${load.double_lessons} dbl)` : ''}
+                      </td>
                       <td className="px-4 py-2.5 text-slate-600">{load.preferred_room || 'Home Classroom'}</td>
                       <td className="px-4 py-2.5 text-right">
                         <button
@@ -1024,13 +1355,6 @@ export default function TimetablePage() {
                     </tr>
                   );
                 })}
-                {loads.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                      No subject allocations yet. Add your classes and teachers above, then click Auto-Generate Timetable.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>

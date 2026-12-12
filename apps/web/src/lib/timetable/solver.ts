@@ -1,4 +1,5 @@
 export type SlotType = 'lesson' | 'break' | 'lunch' | 'assembly' | 'clubs' | 'games';
+export type AvailabilityWindow = 'any' | 'morning_only' | 'afternoon_only';
 
 export interface BellSlot {
   id?: string;
@@ -20,6 +21,8 @@ export interface SubjectLoad {
   lessons_per_week: number;
   double_lessons: number;
   preferred_room?: string | null;
+  availability_window?: AvailabilityWindow | null;
+  unavailable_days?: number[] | null;
 }
 
 export interface TimetableEntryDraft {
@@ -55,6 +58,8 @@ interface LessonBlock {
   room_name: string | null;
   length: 1 | 2;
   load_id: string;
+  availability_window: AvailabilityWindow;
+  unavailable_days: number[];
 }
 
 function key(a: string | number, b: string | number, c?: string | number) {
@@ -73,7 +78,20 @@ export function generateCollisionFreeTimetable(
       : a.day_of_week - b.day_of_week,
   );
 
-  // Map lesson slots by day and verify contiguous lesson pairs (no break/lunch between them)
+  // Determine lunch cutoff per day so "morning_only" and "afternoon_only" are exact
+  const lunchPeriodByDay = new Map<number, number>();
+  for (const day of days) {
+    const lunch = sortedSlots.find((s) => s.day_of_week === day && s.slot_type === 'lunch');
+    if (lunch) {
+      lunchPeriodByDay.set(day, lunch.period_index);
+    } else {
+      // Fallback: midpoint of periods on that day
+      const dayPeriods = sortedSlots.filter((s) => s.day_of_week === day).map((s) => s.period_index);
+      const mid = dayPeriods[Math.floor(dayPeriods.length / 2)] ?? 8;
+      lunchPeriodByDay.set(day, mid);
+    }
+  }
+
   const lessonSlotsByDay = new Map<number, BellSlot[]>();
   const validLessonPeriods = new Set<string>();
   const contiguousNextPeriod = new Map<string, number>();
@@ -94,13 +112,11 @@ export function generateCollisionFreeTimetable(
     }
   }
 
-  // Occupancy sets for zero-collision guarantee
-  const streamBusy = new Set<string>(); // stream:day:period
-  const teacherBusy = new Set<string>(); // teacher:day:period
-  const roomBusy = new Set<string>(); // room:day:period
-  const subjectDayCount = new Map<string, number>(); // stream:subject:day -> count
+  const streamBusy = new Set<string>();
+  const teacherBusy = new Set<string>();
+  const roomBusy = new Set<string>();
+  const subjectDayCount = new Map<string, number>();
 
-  // Teachers assigned to fixed activities (games/clubs) at specific day:period are busy then
   for (const slot of sortedSlots) {
     if (slot.slot_type !== 'lesson' && slot.teacher_id) {
       teacherBusy.add(key(slot.teacher_id, slot.day_of_week, slot.period_index));
@@ -134,7 +150,6 @@ export function generateCollisionFreeTimetable(
     }
   }
 
-  // Build lesson blocks (double lessons first, then singles)
   const blocks: LessonBlock[] = [];
   let totalRequested = 0;
 
@@ -143,6 +158,8 @@ export function generateCollisionFreeTimetable(
     const alreadyLocked = lockedCountByLoad.get(load.id) ?? 0;
     let remaining = Math.max(0, load.lessons_per_week - alreadyLocked);
     const maxDoubles = Math.min(load.double_lessons, Math.floor(remaining / 2));
+    const windowPref = load.availability_window ?? 'any';
+    const unavailDays = load.unavailable_days ?? [];
 
     for (let d = 0; d < maxDoubles; d += 1) {
       blocks.push({
@@ -152,6 +169,8 @@ export function generateCollisionFreeTimetable(
         room_name: load.preferred_room?.trim() || null,
         length: 2,
         load_id: load.id,
+        availability_window: windowPref,
+        unavailable_days: unavailDays,
       });
       remaining -= 2;
     }
@@ -163,11 +182,12 @@ export function generateCollisionFreeTimetable(
         room_name: load.preferred_room?.trim() || null,
         length: 1,
         load_id: load.id,
+        availability_window: windowPref,
+        unavailable_days: unavailDays,
       });
     }
   }
 
-  // Compute teacher total weekly lessons so most-constrained teachers are scheduled first
   const teacherWeeklyLessons = new Map<string, number>();
   for (const load of loads) {
     teacherWeeklyLessons.set(
@@ -176,7 +196,11 @@ export function generateCollisionFreeTimetable(
     );
   }
 
+  // Schedule tightest constraints first: restricted availability windows, double lessons, special rooms, busy teachers
   blocks.sort((a, b) => {
+    const restrA = (a.availability_window !== 'any' ? 2 : 0) + (a.unavailable_days.length > 0 ? 1 : 0);
+    const restrB = (b.availability_window !== 'any' ? 2 : 0) + (b.unavailable_days.length > 0 ? 1 : 0);
+    if (restrB !== restrA) return restrB - restrA;
     if (b.length !== a.length) return b.length - a.length;
     const roomA = a.room_name ? 1 : 0;
     const roomB = b.room_name ? 1 : 0;
@@ -198,7 +222,9 @@ export function generateCollisionFreeTimetable(
     const candidates: Candidate[] = [];
 
     for (const day of days) {
+      if (block.unavailable_days.includes(day)) continue;
       const dayLessons = lessonSlotsByDay.get(day) ?? [];
+      const lunchPeriod = lunchPeriodByDay.get(day) ?? 8;
       const sameSubjectToday = subjectDayCount.get(key(block.stream_id, block.subject_name, day)) ?? 0;
 
       for (const slot of dayLessons) {
@@ -207,6 +233,14 @@ export function generateCollisionFreeTimetable(
           const nextP = contiguousNextPeriod.get(key(day, slot.period_index));
           if (!nextP) continue;
           periods.push(nextP);
+        }
+
+        // Enforce morning_only / afternoon_only teacher availability
+        if (block.availability_window === 'morning_only' && periods.some((p) => p >= lunchPeriod)) {
+          continue;
+        }
+        if (block.availability_window === 'afternoon_only' && periods.some((p) => p <= lunchPeriod)) {
+          continue;
         }
 
         const fits = periods.every((p) => {
@@ -218,7 +252,6 @@ export function generateCollisionFreeTimetable(
 
         if (!fits) continue;
 
-        // Soft scoring: prefer days where this subject doesn't already appear, and balanced daily load
         const streamDailyLoad = dayLessons.filter((l) =>
           streamBusy.has(key(block.stream_id, day, l.period_index)),
         ).length;
@@ -226,7 +259,8 @@ export function generateCollisionFreeTimetable(
           teacherBusy.has(key(block.teacher_id, day, l.period_index)),
         ).length;
 
-        const score = sameSubjectToday * 100 + streamDailyLoad * 4 + teacherDailyLoad * 3 + slot.period_index * 0.2;
+        // Strongly prefer filling earlier periods cleanly and spreading subjects across the week
+        const score = sameSubjectToday * 120 + streamDailyLoad * 4 + teacherDailyLoad * 3 + slot.period_index * 0.5;
         candidates.push({ day, periods, score });
       }
     }
@@ -273,7 +307,7 @@ export function generateCollisionFreeTimetable(
   const unplaced = [...unplacedMap.values()].map((item) => ({
     ...item,
     reason:
-      'Not enough collision-free lesson slots available across the week for this teacher, stream, or room.',
+      'Not enough collision-free lesson slots matching this teacher’s availability window and weekly load.',
   }));
 
   return {
@@ -294,12 +328,11 @@ export function generateCollisionFreeTimetable(
 }
 
 export function buildPresetBellSlots(preset: 'primary' | 'secondary'): BellSlot[] {
-  const days = [1, 2, 3, 4, 5]; // Monday to Friday
+  const days = [1, 2, 3, 4, 5];
   const slots: BellSlot[] = [];
 
   for (const day of days) {
     if (preset === 'primary') {
-      // Kenyan CBC Primary (35-minute lessons, Morning Break, Lunch, Games/Clubs)
       const template: Array<Omit<BellSlot, 'day_of_week'>> = [
         { period_index: 1, start_time: '08:00', end_time: '08:20', label: day === 1 || day === 5 ? 'Morning Assembly' : 'Morning Prep / Reading', slot_type: 'assembly' },
         { period_index: 2, start_time: '08:20', end_time: '08:55', label: 'Lesson 1', slot_type: 'lesson' },
@@ -325,7 +358,6 @@ export function buildPresetBellSlots(preset: 'primary' | 'secondary'): BellSlot[
         slots.push({ day_of_week: day, ...item });
       }
     } else {
-      // Kenyan Secondary / JSS (40-minute lessons, Morning Break, Lunch, Clubs/Games)
       const template: Array<Omit<BellSlot, 'day_of_week'>> = [
         { period_index: 1, start_time: '07:45', end_time: '08:05', label: day === 1 || day === 5 ? 'School Assembly' : 'Morning Prep', slot_type: 'assembly' },
         { period_index: 2, start_time: '08:05', end_time: '08:45', label: 'Lesson 1', slot_type: 'lesson' },

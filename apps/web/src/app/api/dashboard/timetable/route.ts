@@ -36,29 +36,28 @@ const actionSchema = z.discriminatedUnion('action', [
     lessons_per_week: z.number().int().min(1).max(20),
     double_lessons: z.number().int().min(0).max(5).default(0),
     preferred_room: z.string().trim().max(80).nullable().optional(),
+    availability_window: z.enum(['any', 'morning_only', 'afternoon_only']).default('any'),
+    unavailable_days: z.array(z.number().int().min(1).max(6)).default([]),
   }),
   z.object({
     action: z.literal('delete_load'),
     id: z.string().uuid(),
   }),
   z.object({
-    action: z.literal('save_entry'),
-    day_of_week: z.number().int().min(1).max(6),
-    period_index: z.number().int().min(1).max(20),
-    stream_id: z.string().uuid(),
-    subject_name: z.string().trim().min(1).max(100),
-    teacher_id: z.string().uuid(),
-    room_name: z.string().trim().max(80).nullable().optional(),
-    is_locked: z.boolean().default(true),
-  }),
-  z.object({
-    action: z.literal('delete_entry'),
-    id: z.string().uuid(),
+    action: z.literal('quick_add_teacher'),
+    full_name: z.string().trim().min(2).max(120),
+    email: z.string().trim().email().max(160),
+    phone: z.string().trim().min(7).max(25),
+    tsc_number: z.string().trim().max(40).nullable().optional(),
   }),
   z.object({
     action: z.literal('toggle_lock'),
     id: z.string().uuid(),
     is_locked: z.boolean(),
+  }),
+  z.object({
+    action: z.literal('delete_entry'),
+    id: z.string().uuid(),
   }),
 ]);
 
@@ -69,10 +68,15 @@ export async function GET() {
   }
 
   const supabase = createSupabaseAdminClient();
-  const [streamsResult, teachersResult, bellResult, loadsResult, entriesResult] = await Promise.all([
+  const [schoolResult, streamsResult, teachersResult, bellResult, loadsResult, entriesResult] = await Promise.all([
+    supabase
+      .from('schools')
+      .select('name')
+      .eq('id', staff.schoolId)
+      .single(),
     supabase
       .from('streams')
-      .select('id, grade_level, stream_name')
+      .select('id, grade_level, stream_name, class_teacher_id')
       .eq('school_id', staff.schoolId)
       .order('grade_level')
       .order('stream_name'),
@@ -91,7 +95,7 @@ export async function GET() {
       .order('period_index'),
     supabase
       .from('timetable_subject_loads')
-      .select('id, stream_id, subject_name, teacher_id, lessons_per_week, double_lessons, preferred_room')
+      .select('id, stream_id, subject_name, teacher_id, lessons_per_week, double_lessons, preferred_room, availability_window, unavailable_days')
       .eq('school_id', staff.schoolId)
       .order('subject_name'),
     supabase
@@ -102,13 +106,14 @@ export async function GET() {
       .order('period_index'),
   ]);
 
-  const failed = streamsResult.error ?? teachersResult.error ?? bellResult.error ?? loadsResult.error ?? entriesResult.error;
+  const failed = schoolResult.error ?? streamsResult.error ?? teachersResult.error ?? bellResult.error ?? loadsResult.error ?? entriesResult.error;
   if (failed) {
     console.error('Timetable workspace load failed:', failed.message);
     return NextResponse.json({ error: 'Could not load timetable data.' }, { status: 500 });
   }
 
   return NextResponse.json({
+    schoolName: schoolResult.data.name,
     canManage: staff.role === 'admin' || staff.role === 'principal',
     currentUserId: staff.userId,
     role: staff.role,
@@ -195,7 +200,6 @@ export async function POST(request: Request) {
         { onConflict: 'school_id,day_of_week,period_index' },
       );
     if (error) {
-      console.error('Bell slot save failed:', error.message);
       return NextResponse.json({ error: 'Could not save bell slot.' }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
@@ -225,6 +229,8 @@ export async function POST(request: Request) {
           lessons_per_week: data.lessons_per_week,
           double_lessons: data.double_lessons,
           preferred_room: data.preferred_room || null,
+          availability_window: data.availability_window,
+          unavailable_days: data.unavailable_days,
         },
         { onConflict: 'school_id,stream_id,subject_name' },
       );
@@ -247,45 +253,49 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  if (data.action === 'save_entry') {
-    // Check collision before saving manual entry
-    const { data: conflicts } = await supabase
-      .from('timetable_entries')
-      .select('id, stream_id, teacher_id, subject_name')
-      .eq('school_id', staff.schoolId)
-      .eq('day_of_week', data.day_of_week)
-      .eq('period_index', data.period_index);
+  if (data.action === 'quick_add_teacher') {
+    const tempPassword = `Somaa${Math.floor(100000 + Math.random() * 900000)}!`;
+    const { data: createdAuth, error: authErr } = await supabase.auth.admin.createUser({
+      email: data.email.toLowerCase(),
+      password: tempPassword,
+      email_confirm: true,
+      app_metadata: {
+        school_id: staff.schoolId,
+        role: 'teacher',
+      },
+      user_metadata: {
+        full_name: data.full_name,
+      },
+    });
 
-    const teacherConflict = (conflicts ?? []).find(
-      (c) => c.teacher_id === data.teacher_id && c.stream_id !== data.stream_id,
-    );
-    if (teacherConflict) {
+    if (authErr || !createdAuth.user) {
       return NextResponse.json(
-        { error: `Collision prevented: that teacher is already teaching ${teacherConflict.subject_name} in another class at this period.` },
-        { status: 409 },
+        { error: authErr?.message || 'Could not create teacher account (email may already exist).' },
+        { status: 400 },
       );
     }
 
-    const { error } = await supabase
-      .from('timetable_entries')
-      .upsert(
-        {
-          school_id: staff.schoolId,
-          day_of_week: data.day_of_week,
-          period_index: data.period_index,
-          stream_id: data.stream_id,
-          subject_name: data.subject_name,
-          teacher_id: data.teacher_id,
-          room_name: data.room_name || null,
-          is_locked: data.is_locked,
-        },
-        { onConflict: 'school_id,stream_id,day_of_week,period_index' },
-      );
-    if (error) {
-      console.error('Timetable entry save failed:', error.message);
-      return NextResponse.json({ error: 'Collision prevented or could not save lesson slot.' }, { status: 409 });
+    const { error: profileErr } = await supabase.from('staff_profiles').insert({
+      id: createdAuth.user.id,
+      school_id: staff.schoolId,
+      full_name: data.full_name,
+      email: data.email.toLowerCase(),
+      phone: data.phone,
+      role: 'teacher',
+      tsc_number: data.tsc_number || null,
+      is_active: true,
+    });
+
+    if (profileErr) {
+      await supabase.auth.admin.deleteUser(createdAuth.user.id);
+      return NextResponse.json({ error: 'Could not save teacher profile.' }, { status: 500 });
     }
-    return NextResponse.json({ ok: true });
+
+    return NextResponse.json({
+      ok: true,
+      teacherId: createdAuth.user.id,
+      tempPassword,
+    });
   }
 
   if (data.action === 'toggle_lock') {

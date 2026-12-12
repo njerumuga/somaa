@@ -6,6 +6,7 @@ import { generateCollisionFreeTimetable } from '../../../../../lib/timetable/sol
 
 const generateSchema = z.object({
   preserveLocked: z.boolean().default(true),
+  fillFullWeek: z.boolean().default(true),
 });
 
 export async function POST(request: Request) {
@@ -22,9 +23,10 @@ export async function POST(request: Request) {
   }
   const parsed = generateSchema.safeParse(payload);
   const preserveLocked = parsed.success ? parsed.data.preserveLocked : true;
+  const fillFullWeek = parsed.success ? parsed.data.fillFullWeek : true;
 
   const supabase = createSupabaseAdminClient();
-  const [bellResult, loadsResult, lockedResult] = await Promise.all([
+  const [bellResult, loadsResult, streamsResult, teachersResult, lockedResult] = await Promise.all([
     supabase
       .from('timetable_bell_schedules')
       .select('day_of_week, period_index, start_time, end_time, label, slot_type, teacher_id, notes')
@@ -33,8 +35,18 @@ export async function POST(request: Request) {
       .order('period_index'),
     supabase
       .from('timetable_subject_loads')
-      .select('id, stream_id, subject_name, teacher_id, lessons_per_week, double_lessons, preferred_room')
+      .select('id, stream_id, subject_name, teacher_id, lessons_per_week, double_lessons, preferred_room, availability_window, unavailable_days')
       .eq('school_id', staff.schoolId),
+    supabase
+      .from('streams')
+      .select('id, grade_level, stream_name, class_teacher_id')
+      .eq('school_id', staff.schoolId),
+    supabase
+      .from('staff_profiles')
+      .select('id, full_name')
+      .eq('school_id', staff.schoolId)
+      .eq('is_active', true)
+      .in('role', ['teacher', 'principal', 'admin']),
     preserveLocked
       ? supabase
           .from('timetable_entries')
@@ -44,7 +56,7 @@ export async function POST(request: Request) {
       : Promise.resolve({ data: [], error: null }),
   ]);
 
-  if (bellResult.error || loadsResult.error || lockedResult.error) {
+  if (bellResult.error || loadsResult.error || streamsResult.error || teachersResult.error || lockedResult.error) {
     return NextResponse.json({ error: 'Could not read timetable configuration.' }, { status: 500 });
   }
 
@@ -67,6 +79,61 @@ export async function POST(request: Request) {
     lockedResult.data ?? [],
   );
 
+  const finalEntries = [...result.entries];
+
+  // Fill any remaining empty teaching slots across streams so classroom wall charts have zero blank dashes
+  if (fillFullWeek && teachersResult.data.length > 0) {
+    const busyStreamSlot = new Set(
+      finalEntries.map((e) => `${e.stream_id}:${e.day_of_week}:${e.period_index}`),
+    );
+    const busyTeacherSlot = new Set(
+      finalEntries.map((e) => `${e.teacher_id}:${e.day_of_week}:${e.period_index}`),
+    );
+    for (const b of bellResult.data) {
+      if (b.slot_type !== 'lesson' && b.teacher_id) {
+        busyTeacherSlot.add(`${b.teacher_id}:${b.day_of_week}:${b.period_index}`);
+      }
+    }
+
+    const lessonBells = bellResult.data.filter((b) => b.slot_type === 'lesson');
+    const fillerSubjects = ['Library & Reading', 'Guided Prep / Study', 'Pastoral & Life Skills', 'Remedial / Practice'];
+
+    for (const stream of streamsResult.data) {
+      const streamHasAnyLoad = loadsResult.data.some((l) => l.stream_id === stream.id);
+      if (!streamHasAnyLoad) continue;
+
+      let fillerIdx = 0;
+      for (const bell of lessonBells) {
+        const sKey = `${stream.id}:${bell.day_of_week}:${bell.period_index}`;
+        if (busyStreamSlot.has(sKey)) continue;
+
+        // Prefer the stream's class teacher if free, otherwise any free teacher
+        const candidateTeachers = [
+          ...(stream.class_teacher_id ? [stream.class_teacher_id] : []),
+          ...teachersResult.data.map((t) => t.id),
+        ];
+        const freeTeacherId = candidateTeachers.find(
+          (tid) => !busyTeacherSlot.has(`${tid}:${bell.day_of_week}:${bell.period_index}`),
+        );
+
+        if (freeTeacherId) {
+          busyStreamSlot.add(sKey);
+          busyTeacherSlot.add(`${freeTeacherId}:${bell.day_of_week}:${bell.period_index}`);
+          finalEntries.push({
+            day_of_week: bell.day_of_week,
+            period_index: bell.period_index,
+            stream_id: stream.id,
+            subject_name: fillerSubjects[fillerIdx % fillerSubjects.length],
+            teacher_id: freeTeacherId,
+            room_name: null,
+            is_locked: false,
+          });
+          fillerIdx += 1;
+        }
+      }
+    }
+  }
+
   const { error: clearError } = await supabase
     .from('timetable_entries')
     .delete()
@@ -76,8 +143,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Could not reset existing timetable entries.' }, { status: 500 });
   }
 
-  if (result.entries.length > 0) {
-    const rows = result.entries.map((entry) => ({
+  if (finalEntries.length > 0) {
+    const rows = finalEntries.map((entry) => ({
       school_id: staff.schoolId,
       day_of_week: entry.day_of_week,
       period_index: entry.period_index,
@@ -99,7 +166,10 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     generated: true,
-    stats: result.stats,
+    stats: {
+      ...result.stats,
+      totalPlaced: finalEntries.length,
+    },
     unplaced: result.unplaced,
   });
 }
