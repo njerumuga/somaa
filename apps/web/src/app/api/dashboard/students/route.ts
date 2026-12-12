@@ -5,8 +5,57 @@ import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 import { normalizeLearnerRow } from '../../../../lib/learner-import';
 
+const WORD_NUMBERS: Record<string, string> = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+  eleven: '11',
+  twelve: '12',
+};
+
+function toTitleCase(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((word) => (word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : ''))
+    .join(' ');
+}
+
+function normalizeGradeLevel(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  const match = cleaned.match(/^(grade|form|pp|class|std|standard)\s*[-:]?\s*([a-z0-9]+)$/i);
+  if (match) {
+    const prefixRaw = match[1].toLowerCase();
+    const prefix =
+      prefixRaw === 'pp'
+        ? 'PP'
+        : prefixRaw === 'std' || prefixRaw === 'standard'
+          ? 'Standard'
+          : prefixRaw[0].toUpperCase() + prefixRaw.slice(1);
+    const numRaw = match[2].toLowerCase();
+    const num = WORD_NUMBERS[numRaw] ?? match[2].toUpperCase();
+    return `${prefix} ${num}`;
+  }
+  return toTitleCase(cleaned);
+}
+
 const streamSchema = z.object({
   type: z.literal('stream'),
+  grade_level: z.string().trim().min(1).max(80),
+  stream_name: z.string().trim().min(1).max(80),
+});
+
+const updateStreamSchema = z.object({
+  type: z.literal('update-stream'),
+  id: z.string().uuid(),
   grade_level: z.string().trim().min(1).max(80),
   stream_name: z.string().trim().min(1).max(80),
 });
@@ -88,25 +137,35 @@ export async function POST(request: Request) {
     );
   }
 
-  const studentPhone = parsed.data.type === 'learner' && parsed.data.student_phone
-    ? normalizeKenyanPhone(parsed.data.student_phone)
-    : '';
-  if (parsed.data.type === 'learner' && parsed.data.student_phone && !studentPhone) {
-    return NextResponse.json({ error: 'Enter a valid Kenyan student portal phone number.' }, { status: 400 });
-  }
-
   const supabase = createSupabaseAdminClient();
   if (parsed.data.type === 'stream') {
+    const normalizedGrade = normalizeGradeLevel(parsed.data.grade_level);
+    const normalizedStream = toTitleCase(parsed.data.stream_name);
+
+    const { data: existingStreams } = await supabase
+      .from('streams')
+      .select('id, school_id, grade_level, stream_name')
+      .eq('school_id', staff.schoolId);
+
+    const duplicate = (existingStreams ?? []).find(
+      (s) =>
+        normalizeGradeLevel(s.grade_level).toLowerCase() === normalizedGrade.toLowerCase() &&
+        toTitleCase(s.stream_name).toLowerCase() === normalizedStream.toLowerCase(),
+    );
+    if (duplicate) {
+      return NextResponse.json(
+        { error: `${duplicate.grade_level} · ${duplicate.stream_name} already exists.` },
+        { status: 409 },
+      );
+    }
+
     const { data, error } = await supabase
       .from('streams')
-      .upsert(
-        {
-          school_id: staff.schoolId,
-          grade_level: parsed.data.grade_level,
-          stream_name: parsed.data.stream_name,
-        },
-        { onConflict: 'school_id,grade_level,stream_name' },
-      )
+      .insert({
+        school_id: staff.schoolId,
+        grade_level: normalizedGrade,
+        stream_name: normalizedStream,
+      })
       .select('id, school_id, grade_level, stream_name')
       .single();
 
@@ -115,6 +174,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Could not save this stream.' }, { status: 500 });
     }
     return NextResponse.json({ stream: data }, { status: 201 });
+  }
+
+  const studentPhone = parsed.data.student_phone
+    ? normalizeKenyanPhone(parsed.data.student_phone)
+    : '';
+  if (parsed.data.student_phone && !studentPhone) {
+    return NextResponse.json({ error: 'Enter a valid Kenyan student portal phone number.' }, { status: 400 });
   }
 
   let learner;
@@ -177,4 +243,66 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ created: data }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  const staff = await getStaffContext(['admin', 'principal']);
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+  }
+
+  const parsed = updateStreamSchema.safeParse(payload);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? 'Please check the stream details.' },
+      { status: 400 },
+    );
+  }
+
+  const normalizedGrade = normalizeGradeLevel(parsed.data.grade_level);
+  const normalizedStream = toTitleCase(parsed.data.stream_name);
+  const supabase = createSupabaseAdminClient();
+
+  const { data: existingStreams } = await supabase
+    .from('streams')
+    .select('id, grade_level, stream_name')
+    .eq('school_id', staff.schoolId)
+    .neq('id', parsed.data.id);
+
+  const duplicate = (existingStreams ?? []).find(
+    (s) =>
+      normalizeGradeLevel(s.grade_level).toLowerCase() === normalizedGrade.toLowerCase() &&
+      toTitleCase(s.stream_name).toLowerCase() === normalizedStream.toLowerCase(),
+  );
+  if (duplicate) {
+    return NextResponse.json(
+      { error: `${duplicate.grade_level} · ${duplicate.stream_name} already exists.` },
+      { status: 409 },
+    );
+  }
+
+  const { data, error } = await supabase
+    .from('streams')
+    .update({
+      grade_level: normalizedGrade,
+      stream_name: normalizedStream,
+    })
+    .eq('school_id', staff.schoolId)
+    .eq('id', parsed.data.id)
+    .select('id, school_id, grade_level, stream_name')
+    .single();
+
+  if (error || !data) {
+    console.error('Stream update failed:', error?.message);
+    return NextResponse.json({ error: 'Could not update this stream.' }, { status: 400 });
+  }
+
+  return NextResponse.json({ stream: data });
 }

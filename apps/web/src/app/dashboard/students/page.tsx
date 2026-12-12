@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, FileDown, LoaderCircle, Plus, Printer, Search, Upload, Users } from 'lucide-react';
+import { Download, FileDown, LoaderCircle, Pencil, Plus, Printer, Search, Upload, Users } from 'lucide-react';
 import type { LearnerRecord, SchoolStream, StaffRole } from '@somaa/shared';
 
 interface LearnerRow extends LearnerRecord {
@@ -41,7 +41,10 @@ export default function StudentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [streamForm, setStreamForm] = useState({ grade_level: '', stream_name: '' });
+  const [streamLevelType, setStreamLevelType] = useState<'Grade' | 'Form' | 'PP'>('Grade');
+  const [streamLevelNumber, setStreamLevelNumber] = useState('');
+  const [streamNameInput, setStreamNameInput] = useState('');
+  const [editingStreamId, setEditingStreamId] = useState('');
   const [savingStream, setSavingStream] = useState(false);
   const [learnerForm, setLearnerForm] = useState(blankLearner);
   const [learnerModalOpen, setLearnerModalOpen] = useState(false);
@@ -83,21 +86,64 @@ export default function StudentsPage() {
     });
   }, [data.learners, search, streamFilter]);
 
-  async function createStream(event: React.FormEvent<HTMLFormElement>) {
+  function startEditStream(stream: SchoolStream) {
+    setEditingStreamId(stream.id);
+    const match = stream.grade_level.trim().match(/^(grade|form|pp)\s*(.+)$/i);
+    if (match) {
+      const prefix = match[1].toLowerCase();
+      setStreamLevelType(prefix === 'form' ? 'Form' : prefix === 'pp' ? 'PP' : 'Grade');
+      setStreamLevelNumber(match[2].trim());
+    } else {
+      setStreamLevelType('Grade');
+      setStreamLevelNumber(stream.grade_level.trim());
+    }
+    setStreamNameInput(stream.stream_name);
+    setError('');
+    setNotice('');
+  }
+
+  function cancelEditStream() {
+    setEditingStreamId('');
+    setStreamLevelType('Grade');
+    setStreamLevelNumber('');
+    setStreamNameInput('');
+  }
+
+  async function saveStream(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const num = streamLevelNumber.trim();
+    if (!num) {
+      setError('Enter the class number (for example, 3 or 4).');
+      return;
+    }
+    const composedGradeLevel = `${streamLevelType} ${num}`;
     setSavingStream(true);
     setError('');
     setNotice('');
     try {
       const response = await fetch('/api/dashboard/students', {
-        method: 'POST',
+        method: editingStreamId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'stream', ...streamForm }),
+        body: JSON.stringify(
+          editingStreamId
+            ? {
+                type: 'update-stream',
+                id: editingStreamId,
+                grade_level: composedGradeLevel,
+                stream_name: streamNameInput,
+              }
+            : {
+                type: 'stream',
+                grade_level: composedGradeLevel,
+                stream_name: streamNameInput,
+              },
+        ),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not save this stream.');
-      setStreamForm({ grade_level: '', stream_name: '' });
-      setNotice('Stream saved.');
+      const wasEditing = Boolean(editingStreamId);
+      cancelEditStream();
+      setNotice(wasEditing ? 'Stream updated.' : 'Stream saved.');
       await loadData();
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Could not save this stream.');
@@ -284,41 +330,66 @@ export default function StudentsPage() {
 
       <div className="mt-7 grid gap-5 xl:grid-cols-[0.85fr_1.15fr]">
         <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="font-bold text-[#0F172A]">Grade levels &amp; streams</h2>
-          {canManage && <form onSubmit={createStream} className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-[1fr_1fr_auto]">
-            <label className="text-sm font-medium text-slate-700">
-              Grade / form
-              <input
-                className={fieldClass}
-                placeholder="Grade 4 or Form 2"
-                required
-                maxLength={80}
-                value={streamForm.grade_level}
-                onChange={(event) =>
-                  setStreamForm((current) => ({ ...current, grade_level: event.target.value }))
-                }
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700">
-              Stream
-              <input
-                className={fieldClass}
-                placeholder="Blue or North"
-                required
-                maxLength={80}
-                value={streamForm.stream_name}
-                onChange={(event) =>
-                  setStreamForm((current) => ({ ...current, stream_name: event.target.value }))
-                }
-              />
-            </label>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-bold text-[#0F172A]">
+              {editingStreamId ? 'Edit grade level & stream' : 'Grade levels & streams'}
+            </h2>
+            {editingStreamId && (
+              <button
+                type="button"
+                onClick={cancelEditStream}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+              >
+                Cancel edit
+              </button>
+            )}
+          </div>
+          {canManage && <form onSubmit={saveStream} className="mt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-[0.95fr_0.75fr_1.1fr]">
+              <label className="text-sm font-medium text-slate-700">
+                Level type
+                <select
+                  className={fieldClass}
+                  value={streamLevelType}
+                  onChange={(event) => setStreamLevelType(event.target.value as 'Grade' | 'Form' | 'PP')}
+                >
+                  <option value="Grade">Grade</option>
+                  <option value="Form">Form</option>
+                  <option value="PP">PP</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Number
+                <input
+                  className={fieldClass}
+                  type="number"
+                  min={1}
+                  max={12}
+                  placeholder="3"
+                  required
+                  value={streamLevelNumber}
+                  onChange={(event) => setStreamLevelNumber(event.target.value)}
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Stream
+                <input
+                  className={fieldClass}
+                  placeholder="Blue or North"
+                  required
+                  maxLength={80}
+                  value={streamNameInput}
+                  onChange={(event) => setStreamNameInput(event.target.value)}
+                />
+              </label>
+            </div>
             <button
-              className="mt-auto inline-flex items-center justify-center gap-2 rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#065F46] px-4 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-emerald-50 disabled:opacity-60"
               type="submit"
               disabled={savingStream}
             >
-              {savingStream ? <LoaderCircle size={16} className="animate-spin" /> : <Plus size={16} />}
-              Add stream
+              {savingStream ? <LoaderCircle size={16} className="animate-spin" /> : editingStreamId ? <Pencil size={16} /> : <Plus size={16} />}
+              {editingStreamId ? 'Update stream' : 'Add stream'}
             </button>
           </form>}
 
@@ -335,7 +406,16 @@ export default function StudentsPage() {
                       {stream.stream_name}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => startEditStream(stream)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={downloadingRosterId === stream.id}
