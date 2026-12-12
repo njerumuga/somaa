@@ -1,7 +1,20 @@
 'use client';
 
-import { AlertTriangle, BookOpen, LoaderCircle, Stethoscope } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  LoaderCircle,
+  MessageCircle,
+  Send,
+  Stethoscope,
+} from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+
+interface GuardianInfo {
+  full_name: string;
+  phone_e164: string;
+}
 
 interface Learner {
   id: string;
@@ -9,6 +22,8 @@ interface Learner {
   first_name: string;
   last_name: string;
   medical_allergies: string | null;
+  guardian_id?: string | null;
+  guardian?: GuardianInfo | GuardianInfo[] | null;
   stream: { grade_level: string; stream_name: string } | null;
 }
 
@@ -40,10 +55,21 @@ interface Loan {
   returned_at: string | null;
   overdue_sms_sent: boolean;
   book: { title: string } | { title: string }[] | null;
-  learner: { admission_number: string; first_name: string; last_name: string } | { admission_number: string; first_name: string; last_name: string }[] | null;
+  learner: {
+    admission_number: string;
+    first_name: string;
+    last_name: string;
+    guardian?: GuardianInfo | GuardianInfo[] | null;
+  } | {
+    admission_number: string;
+    first_name: string;
+    last_name: string;
+    guardian?: GuardianInfo | GuardianInfo[] | null;
+  }[] | null;
 }
 
 interface WelfareData {
+  schoolName?: string;
   canSickbay: boolean;
   canLibrary: boolean;
   learners: Learner[];
@@ -57,13 +83,19 @@ type WelfareTab = 'sickbay' | 'library';
 const fieldClass =
   'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
-function relatedOne<T>(value: T | T[] | null): T | null {
+function relatedOne<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
   return Array.isArray(value) ? value[0] ?? null : value;
 }
 
 function localDate(): string {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+function buildWhatsAppLink(phoneE164: string, message: string): string {
+  const digits = phoneE164.replace(/^\+/, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 export default function WelfarePage() {
@@ -73,7 +105,7 @@ export default function WelfarePage() {
   const [symptoms, setSymptoms] = useState('');
   const [treatment, setTreatment] = useState('');
   const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
-  const [notifyParent, setNotifyParent] = useState(false);
+  const [notifyParent, setNotifyParent] = useState(true);
   const [bookTitle, setBookTitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
   const [bookIsbn, setBookIsbn] = useState('');
@@ -85,10 +117,15 @@ export default function WelfarePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [pendingWhatsAppUrl, setPendingWhatsAppUrl] = useState<string | null>(null);
 
   const selectedLearner = useMemo(
     () => data?.learners.find((learner) => learner.id === learnerId),
     [data?.learners, learnerId],
+  );
+  const selectedGuardian = useMemo(
+    () => relatedOne(selectedLearner?.guardian),
+    [selectedLearner],
   );
 
   const loadData = useCallback(async () => {
@@ -122,6 +159,7 @@ export default function WelfarePage() {
     setSaving(true);
     setError('');
     setNotice('');
+    setPendingWhatsAppUrl(null);
     try {
       const response = await fetch('/api/dashboard/welfare', {
         method: 'POST',
@@ -130,12 +168,23 @@ export default function WelfarePage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not complete this welfare action.');
+
+      if (result.whatsappUrl && !result.parentNotificationQueued && !result.queued) {
+        setPendingWhatsAppUrl(result.whatsappUrl);
+      }
+
       if (result.notificationError) {
-        setNotice(`${successMessage} Parent alert was not queued: ${result.notificationError}`);
+        setNotice(`${successMessage} ${result.notificationError}`);
+      } else if (result.channel === 'whatsapp_api') {
+        setNotice(`${successMessage} Guardian notified via WhatsApp.`);
+      } else if (result.channel === 'sms_api') {
+        setNotice(`${successMessage} Guardian notified via SMS.`);
       } else {
-        setNotice(result.parentNotificationQueued === false && payload.type === 'sickbay'
-          ? `${successMessage} No parent alert was requested.`
-          : successMessage);
+        setNotice(
+          result.parentNotificationQueued === false && payload.type === 'sickbay'
+            ? `${successMessage} No automated alert was queued.`
+            : successMessage,
+        );
       }
       await loadData();
       return true;
@@ -165,7 +214,26 @@ export default function WelfarePage() {
     setSymptoms('');
     setTreatment('');
     setAllergyAcknowledged(false);
-    setNotifyParent(false);
+  }
+
+  async function openWhatsAppAndMarkSickbay(log: SickbayLog, whatsappUrl: string) {
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    if (!log.parent_notified) {
+      await submitAction(
+        { type: 'notify-sickbay', logId: log.id, markManualWhatsApp: true },
+        'WhatsApp message opened and guardian marked notified.',
+      );
+    }
+  }
+
+  async function openWhatsAppAndMarkLoan(loan: Loan, whatsappUrl: string) {
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    if (!loan.overdue_sms_sent) {
+      await submitAction(
+        { type: 'notify-loan', loanId: loan.id, markManualWhatsApp: true },
+        'WhatsApp overdue reminder opened and recorded.',
+      );
+    }
   }
 
   async function saveBook(event: FormEvent<HTMLFormElement>) {
@@ -192,16 +260,32 @@ export default function WelfarePage() {
     return <div className="flex items-center justify-center gap-2 p-16 text-sm text-slate-500"><LoaderCircle className="animate-spin" size={18} /> Loading welfare desk…</div>;
   }
 
+  const schoolName = data?.schoolName || 'Somaa School';
+
   return (
     <div className="mx-auto max-w-7xl">
       <div>
         <p className="text-sm font-semibold text-[#D97706]">CAMPUS WELFARE</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">Sickbay &amp; Library</h1>
-        <p className="mt-2 text-sm text-slate-600">Keep health visits and learning-resource loans in the school record.</p>
+        <p className="mt-2 text-sm text-slate-600">Keep health visits and learning-resource loans in the school record, with instant WhatsApp or SMS guardian alerts.</p>
       </div>
 
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {notice && (
+        <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span>{notice}</span>
+          {pendingWhatsAppUrl && (
+            <a
+              href={pendingWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#1ebe5d]"
+            >
+              <MessageCircle size={14} /> Open WhatsApp Message Now
+            </a>
+          )}
+        </div>
+      )}
 
       <div className="mt-7 flex flex-wrap gap-2 border-b border-slate-200">
         {data?.canSickbay && (
@@ -242,6 +326,12 @@ export default function WelfarePage() {
               </select>
             </label>
 
+            {selectedGuardian && (
+              <p className="mt-2 text-xs text-slate-500">
+                Guardian: <strong className="text-slate-700">{selectedGuardian.full_name}</strong> ({selectedGuardian.phone_e164})
+              </p>
+            )}
+
             {selectedLearner?.medical_allergies && (
               <div role="alert" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950">
                 <p className="flex items-center gap-2 font-bold"><AlertTriangle size={18} /> Allergy warning</p>
@@ -269,7 +359,7 @@ export default function WelfarePage() {
             </label>
             <label className="mt-4 flex items-start gap-2 text-sm text-slate-700">
               <input className="mt-1 accent-[#065F46]" type="checkbox" checked={notifyParent} onChange={(event) => setNotifyParent(event.target.checked)} />
-              Queue a brief SMS to the learner&apos;s registered guardian.
+              Send guardian alert automatically (WhatsApp Cloud / SMS) or prepare WhatsApp link.
             </label>
             <button disabled={saving || !data.learners.length} className="mt-5 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
               {saving ? 'Saving…' : 'Save sickbay visit'}
@@ -281,29 +371,50 @@ export default function WelfarePage() {
             <div className="mt-4 space-y-3">
               {data.sickbayLogs.length ? data.sickbayLogs.map((log) => {
                 const learner = data.learners.find((item) => item.id === log.learner_id);
+                const guardian = relatedOne(learner?.guardian);
+                const childName = learner ? `${learner.first_name} ${learner.last_name}`.trim() : 'your child';
+                const waText = `${schoolName}: Hello ${guardian?.full_name || 'Parent'}, ${childName} visited the school sickbay (${log.symptoms}). Treatment given: ${log.treatment_given}. Please contact the school office if needed.`;
+                const waUrl = guardian?.phone_e164 ? buildWhatsAppLink(guardian.phone_e164, waText) : null;
+
                 return (
                   <article key={log.id} className="rounded-lg border border-slate-200 p-4">
                     <div className="flex flex-col justify-between gap-2 sm:flex-row">
                       <div>
                         <p className="font-semibold text-slate-900">{learner ? `${learner.first_name} ${learner.last_name}` : 'Learner record'}</p>
-                        <p className="text-xs text-slate-500">{new Date(log.visited_at).toLocaleString()}</p>
+                        <p className="text-xs text-slate-500">
+                          {new Date(log.visited_at).toLocaleString()}
+                          {guardian ? ` · Guardian: ${guardian.full_name} (${guardian.phone_e164})` : ''}
+                        </p>
                       </div>
-                      <span className={`h-fit rounded-full px-2.5 py-1 text-xs font-semibold ${log.parent_notified ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
-                        {log.parent_notified ? 'Guardian SMS queued' : 'No guardian SMS'}
+                      <span className={`inline-flex h-fit items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${log.parent_notified ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                        {log.parent_notified && <CheckCircle2 size={12} />}
+                        {log.parent_notified ? 'Guardian notified' : 'Not yet notified'}
                       </span>
                     </div>
                     <p className="mt-3 text-sm"><strong>Symptoms:</strong> {log.symptoms}</p>
                     <p className="mt-1 text-sm"><strong>Treatment:</strong> {log.treatment_given}</p>
-                    {!log.parent_notified && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void submitAction({ type: 'notify-sickbay', logId: log.id }, 'Guardian SMS queued.')}
-                        className="mt-3 text-sm font-semibold text-[#065F46] underline disabled:opacity-50"
-                      >
-                        Retry guardian notification
-                      </button>
-                    )}
+                    <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                      {waUrl && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void openWhatsAppAndMarkSickbay(log, waUrl)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#1ebe5d] disabled:opacity-50"
+                        >
+                          <MessageCircle size={13} /> Send via WhatsApp
+                        </button>
+                      )}
+                      {!log.parent_notified && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void submitAction({ type: 'notify-sickbay', logId: log.id }, 'Guardian alert sent.')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          <Send size={12} /> Auto-Send Alert
+                        </button>
+                      )}
+                    </div>
                   </article>
                 );
               }) : <p className="py-8 text-center text-sm text-slate-500">No sickbay visits have been logged.</p>}
@@ -357,18 +468,22 @@ export default function WelfarePage() {
             <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
               <div className="border-b border-slate-200 p-5">
                 <h2 className="text-lg font-bold text-[#0F172A]">Loans &amp; overdue tracking</h2>
-                <p className="mt-1 text-sm text-slate-500">Overdue loans are checked daily for guardian SMS reminders.</p>
+                <p className="mt-1 text-sm text-slate-500">Send instant WhatsApp or SMS overdue reminders to guardians.</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr><th className="px-4 py-3">Book / learner</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Action</th></tr>
+                    <tr><th className="px-4 py-3">Book / learner</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Actions</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {data.loans.map((loan) => {
                       const book = relatedOne(loan.book);
                       const learner = relatedOne(loan.learner);
+                      const guardian = relatedOne(learner?.guardian);
                       const overdue = !loan.returned_at && loan.due_date < localDate();
+                      const reminderText = `${schoolName}: Reminder for ${guardian?.full_name || 'Parent'} — ${learner?.first_name ?? 'your child'} has an overdue library book "${book?.title ?? 'Library Book'}" (due ${loan.due_date}). Please arrange return.`;
+                      const waUrl = guardian?.phone_e164 ? buildWhatsAppLink(guardian.phone_e164, reminderText) : null;
+
                       return (
                         <tr key={loan.id}>
                           <td className="max-w-64 px-4 py-3">
@@ -378,14 +493,26 @@ export default function WelfarePage() {
                           <td className="whitespace-nowrap px-4 py-3">{loan.due_date}</td>
                           <td className="px-4 py-3">
                             <span className={`rounded-full px-2 py-1 text-xs font-semibold ${loan.returned_at ? 'bg-emerald-50 text-emerald-800' : overdue ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}>
-                              {loan.returned_at ? 'Returned' : overdue ? (loan.overdue_sms_sent ? 'Overdue · SMS sent' : 'Overdue') : 'On loan'}
+                              {loan.returned_at ? 'Returned' : overdue ? (loan.overdue_sms_sent ? 'Overdue · Notified' : 'Overdue') : 'On loan'}
                             </span>
                           </td>
                           <td className="px-4 py-3">
                             {!loan.returned_at && (
-                              <button type="button" disabled={saving} onClick={() => void submitAction({ type: 'return', loanId: loan.id }, 'Book returned.')} className="text-sm font-semibold text-[#065F46] underline disabled:opacity-50">
-                                Return
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {overdue && waUrl && (
+                                  <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => void openWhatsAppAndMarkLoan(loan, waUrl)}
+                                    className="inline-flex items-center gap-1 rounded-md bg-[#25D366] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1ebe5d] disabled:opacity-50"
+                                  >
+                                    <MessageCircle size={12} /> WhatsApp
+                                  </button>
+                                )}
+                                <button type="button" disabled={saving} onClick={() => void submitAction({ type: 'return', loanId: loan.id }, 'Book returned.')} className="text-xs font-semibold text-[#065F46] underline disabled:opacity-50">
+                                  Return
+                                </button>
+                              </div>
                             )}
                           </td>
                         </tr>
