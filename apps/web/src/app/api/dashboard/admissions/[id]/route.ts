@@ -66,28 +66,43 @@ export async function PATCH(
   if (streamId) {
     const { data: stream, error } = await supabase
       .from('streams')
-      .select('id')
+      .select('id, grade_level')
       .eq('school_id', staff.schoolId)
       .eq('id', streamId)
-      .eq('grade_level', application.target_grade)
       .maybeSingle();
     if (error) {
       console.error('Admission stream validation failed:', error.message);
       return NextResponse.json({ error: 'Could not validate the selected stream.' }, { status: 500 });
     }
-    if (!stream) {
+    if (!stream || stream.grade_level.trim().toLowerCase() !== application.target_grade.trim().toLowerCase()) {
       return NextResponse.json({ error: 'Choose a stream in the applicant’s target grade.' }, { status: 400 });
     }
 
     const { error: streamUpdateError } = await supabase
       .from('admissions_applications')
-      .update({ target_stream_id: stream.id })
+      .update({ target_stream_id: stream.id, target_grade: stream.grade_level })
       .eq('school_id', staff.schoolId)
       .eq('id', id)
       .eq('status', 'pending');
     if (streamUpdateError) {
       console.error('Admission stream assignment failed:', streamUpdateError.message);
       return NextResponse.json({ error: 'Could not assign the selected stream.' }, { status: 500 });
+    }
+  } else {
+    const { data: matchingStreams } = await supabase
+      .from('streams')
+      .select('id, grade_level')
+      .eq('school_id', staff.schoolId);
+    const matched = (matchingStreams ?? []).find(
+      (s) => s.grade_level.trim().toLowerCase() === application.target_grade.trim().toLowerCase(),
+    );
+    if (matched && matched.grade_level !== application.target_grade) {
+      await supabase
+        .from('admissions_applications')
+        .update({ target_grade: matched.grade_level })
+        .eq('school_id', staff.schoolId)
+        .eq('id', id)
+        .eq('status', 'pending');
     }
   }
 

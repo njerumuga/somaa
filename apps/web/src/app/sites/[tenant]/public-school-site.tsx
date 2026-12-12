@@ -48,6 +48,7 @@ interface PublicSchool {
   canUseMpesa: boolean;
   canUseTransport: boolean;
   admissionNumber: string;
+  availableGrades?: string[];
   collection?: PublicCollectionDetails;
 }
 
@@ -346,7 +347,24 @@ export function PublicSchoolSite({ school }: { school: PublicSchool }) {
                     <InquiryField name="parent_phone" label="Phone number" required maxLength={32} type="tel" autoComplete="tel" placeholder="+254 7XX XXX XXX" />
                     <InquiryField name="parent_email" label="Email (optional)" maxLength={254} type="email" autoComplete="email" />
                     <InquiryField name="student_name" label="Student's name" required maxLength={120} autoComplete="off" />
-                    <InquiryField name="grade_applying_for" label="Grade applying for" required maxLength={80} placeholder="e.g. Grade 4" />
+                    {school.availableGrades && school.availableGrades.length > 0 ? (
+                      <label className="text-sm font-semibold text-slate-700">
+                        Grade / class applying for
+                        <select
+                          name="grade_applying_for"
+                          required
+                          defaultValue=""
+                          className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                        >
+                          <option value="" disabled>Select available class</option>
+                          {school.availableGrades.map((grade) => (
+                            <option key={grade} value={grade}>{grade}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <InquiryField name="grade_applying_for" label="Grade applying for" required maxLength={80} placeholder="e.g. Grade 4" />
+                    )}
                     <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Message (optional)
                       <textarea name="message" maxLength={3000} rows={4} className="mt-1.5 block w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-normal outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100" />
                     </label>

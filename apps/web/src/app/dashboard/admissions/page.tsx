@@ -135,7 +135,7 @@ export default function AdmissionsPage() {
       ) : (
         <div className="mt-6 space-y-4">
           {visibleApplications.map((application) => {
-            const gradeStreams = streams.filter((stream) => stream.grade_level === application.target_grade);
+            const gradeStreams = streams.filter((stream) => stream.grade_level.trim().toLowerCase() === application.target_grade.trim().toLowerCase());
             return (
               <article key={application.id} className="rounded-xl border border-slate-200 bg-white p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

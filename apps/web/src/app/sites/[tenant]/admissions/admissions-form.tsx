@@ -10,10 +10,12 @@ export function AdmissionsForm({
   schoolSlug,
   schoolName,
   primaryColor,
+  availableGrades = [],
 }: {
   schoolSlug: string;
   schoolName: string;
   primaryColor: string;
+  availableGrades?: string[];
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -78,8 +80,17 @@ export function AdmissionsForm({
           </select>
         </label>
         <label className="text-sm font-semibold text-slate-700 sm:col-span-2">
-          Grade applied for
-          <input name="target_grade" required maxLength={80} placeholder="e.g. Grade 4 or Form 1" className={fieldClass} />
+          Grade / class applied for
+          {availableGrades.length > 0 ? (
+            <select name="target_grade" required defaultValue="" className={fieldClass}>
+              <option value="" disabled>Select available class</option>
+              {availableGrades.map((grade) => (
+                <option key={grade} value={grade}>{grade}</option>
+              ))}
+            </select>
+          ) : (
+            <input name="target_grade" required maxLength={80} placeholder="e.g. Grade 4 or Form 1" className={fieldClass} />
+          )}
         </label>
       </div>
 

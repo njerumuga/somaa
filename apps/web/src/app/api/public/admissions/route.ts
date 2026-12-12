@@ -126,13 +126,22 @@ export async function POST(request: Request) {
     }
   }
 
+  const { data: schoolStreams } = await supabase
+    .from('streams')
+    .select('grade_level')
+    .eq('school_id', school.id);
+  const matchedStream = (schoolStreams ?? []).find(
+    (s) => s.grade_level.trim().toLowerCase() === parsed.data.target_grade.trim().toLowerCase(),
+  );
+  const normalizedTargetGrade = matchedStream?.grade_level ?? parsed.data.target_grade.trim();
+
   const { error: insertError } = await supabase.from('admissions_applications').insert({
     school_id: school.id,
     applicant_first_name: parsed.data.applicant_first_name,
     applicant_last_name: parsed.data.applicant_last_name,
     dob: parsed.data.dob,
     gender: parsed.data.gender,
-    target_grade: parsed.data.target_grade,
+    target_grade: normalizedTargetGrade,
     guardian_name: parsed.data.guardian_name,
     guardian_phone: guardianPhone,
     previous_school: parsed.data.previous_school || null,

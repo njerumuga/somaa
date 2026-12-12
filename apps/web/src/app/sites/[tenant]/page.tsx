@@ -184,11 +184,23 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
     ...school.website_config,
   };
   const adminSupabase = createSupabaseAdminClient();
-  const { data: gatewayRow } = await adminSupabase
-    .from('school_gateways')
-    .select('mpesa_collection_mode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
-    .eq('school_id', school.id)
-    .maybeSingle();
+  const [{ data: gatewayRow }, { data: streamRows }] = await Promise.all([
+    adminSupabase
+      .from('school_gateways')
+      .select('mpesa_collection_mode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
+      .eq('school_id', school.id)
+      .maybeSingle(),
+    adminSupabase
+      .from('streams')
+      .select('grade_level')
+      .eq('school_id', school.id)
+      .order('grade_level'),
+  ]);
+  const availableGrades = [...new Set(
+    (streamRows ?? [])
+      .map((row) => row.grade_level?.trim())
+      .filter((grade): grade is string => Boolean(grade)),
+  )].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
   const effectiveSubscriptionStatus = getEffectiveSubscriptionStatus(
     school.subscription_status,
@@ -231,6 +243,7 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
           'live_bus_gps',
         ),
         admissionNumber: admissionNumber ?? '',
+        availableGrades,
         collection: {
           mode: (gatewayRow?.mpesa_collection_mode as 'managed' | 'bank_instructions' | 'custom_daraja') ?? 'managed',
           bankName: gatewayRow?.bank_name ?? null,

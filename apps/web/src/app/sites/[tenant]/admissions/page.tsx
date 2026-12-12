@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { canAccessFeature, getEffectiveSubscriptionStatus } from '@somaa/shared';
 import { createPublicSupabaseClient } from '../../../../lib/supabase';
+import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { AdmissionsForm } from './admissions-form';
 
 export default async function SchoolAdmissionsPage({
@@ -11,7 +12,7 @@ export default async function SchoolAdmissionsPage({
   const { tenant } = await params;
   const { data: school, error } = await createPublicSupabaseClient()
     .from('schools')
-    .select('name, slug, county, motto, theme_colors, website_sections, subscription_tier, subscription_status, trial_ends_at')
+    .select('id, name, slug, county, motto, theme_colors, website_sections, subscription_tier, subscription_status, trial_ends_at')
     .eq('slug', tenant)
     .eq('is_active', true)
     .maybeSingle();
@@ -33,6 +34,17 @@ export default async function SchoolAdmissionsPage({
       ? configuredPrimary
       : '#065F46';
 
+  const { data: streamRows } = await createSupabaseAdminClient()
+    .from('streams')
+    .select('grade_level')
+    .eq('school_id', school.id)
+    .order('grade_level');
+  const availableGrades = [...new Set(
+    (streamRows ?? [])
+      .map((row) => row.grade_level?.trim())
+      .filter((grade): grade is string => Boolean(grade)),
+  )].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 sm:px-6 sm:py-16">
       <div className="mx-auto max-w-3xl">
@@ -50,7 +62,12 @@ export default async function SchoolAdmissionsPage({
           {school.county && <p className="mt-1 text-sm text-slate-500">{school.county} County, Kenya</p>}
         </header>
         <div className="mt-7">
-          <AdmissionsForm schoolSlug={school.slug} schoolName={school.name} primaryColor={primaryColor} />
+          <AdmissionsForm
+            schoolSlug={school.slug}
+            schoolName={school.name}
+            primaryColor={primaryColor}
+            availableGrades={availableGrades}
+          />
         </div>
       </div>
     </main>
