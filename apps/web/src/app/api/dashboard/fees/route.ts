@@ -227,13 +227,22 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: 'Fee structures can only be set for this school’s active term.' }, { status: 400 });
   }
 
+  const { data: schoolStreams } = await supabase
+    .from('streams')
+    .select('grade_level')
+    .eq('school_id', staff.schoolId);
+  const matchedStream = (schoolStreams ?? []).find(
+    (s) => s.grade_level.trim().toLowerCase() === parsed.data.gradeLevel.trim().toLowerCase(),
+  );
+  const normalizedGradeLevel = matchedStream?.grade_level ?? parsed.data.gradeLevel.trim();
+
   const { data, error } = await supabase
     .from('fee_structures')
     .upsert(
       {
         school_id: staff.schoolId,
         term_id: term.id,
-        grade_level: parsed.data.gradeLevel,
+        grade_level: normalizedGradeLevel,
         boarding_status: parsed.data.boardingStatus,
         amount: parsed.data.amount,
         updated_at: new Date().toISOString(),

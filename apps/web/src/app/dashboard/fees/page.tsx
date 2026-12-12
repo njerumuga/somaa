@@ -563,11 +563,29 @@ export default function FeesPage() {
             </div>
             <form onSubmit={saveStructure} className="mt-5 grid gap-4 md:grid-cols-[1.4fr_1fr_1fr_auto] md:items-end">
               <label className="text-sm font-medium text-slate-700">
-                Grade level
-                <input className={fieldClass} list="fee-grade-levels" value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} maxLength={80} required />
-                <datalist id="fee-grade-levels">
-                  {gradeOptions.map((grade) => <option key={grade} value={grade} />)}
-                </datalist>
+                Grade / class level
+                {gradeOptions.length > 0 ? (
+                  <select
+                    className={fieldClass}
+                    value={gradeLevel}
+                    onChange={(event) => setGradeLevel(event.target.value)}
+                    required
+                  >
+                    <option value="" disabled>Select available class</option>
+                    {gradeOptions.map((grade) => (
+                      <option key={grade} value={grade}>{grade}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    className={fieldClass}
+                    placeholder="Create streams first (e.g. Grade 3)"
+                    value={gradeLevel}
+                    onChange={(event) => setGradeLevel(event.target.value)}
+                    maxLength={80}
+                    required
+                  />
+                )}
               </label>
               <label className="text-sm font-medium text-slate-700">
                 Boarding status
