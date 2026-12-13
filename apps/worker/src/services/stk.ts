@@ -249,15 +249,21 @@ export async function initiateSomaaSubscriptionStkPush(input: {
     if (environment !== 'sandbox' && environment !== 'production') {
       throw new Error('DARAJA_ENV must be set to sandbox or production.');
     }
-    const businessType = process.env.DARAJA_BUSINESS_TYPE ?? 'paybill';
-    if (businessType !== 'paybill' && businessType !== 'till') {
+    const txType = process.env.DARAJA_TRANSACTION_TYPE?.trim();
+    const tillNumber = process.env.DARAJA_TILL_NUMBER?.trim() || null;
+    const rawBusinessType =
+      process.env.DARAJA_BUSINESS_TYPE?.trim() ||
+      (txType === 'CustomerBuyGoodsOnline' || tillNumber ? 'till' : 'paybill');
+    if (rawBusinessType !== 'paybill' && rawBusinessType !== 'till') {
       throw new Error('DARAJA_BUSINESS_TYPE must be paybill or till.');
     }
+    const storeOrShortcode = process.env.DARAJA_SHORTCODE?.trim() ?? null;
     const masterGateway: SchoolGateway = {
       school_id: 'somaa-platform',
       mpesa_env: environment,
-      mpesa_business_type: businessType,
-      mpesa_shortcode: process.env.DARAJA_SHORTCODE ?? null,
+      mpesa_business_type: rawBusinessType,
+      mpesa_shortcode: rawBusinessType === 'till' && tillNumber ? tillNumber : storeOrShortcode,
+      mpesa_store_number: rawBusinessType === 'till' && tillNumber ? storeOrShortcode : null,
       mpesa_passkey: process.env.DARAJA_PASSKEY ?? null,
       mpesa_consumer_key: process.env.DARAJA_CONSUMER_KEY ?? null,
       mpesa_consumer_secret: process.env.DARAJA_CONSUMER_SECRET ?? null,

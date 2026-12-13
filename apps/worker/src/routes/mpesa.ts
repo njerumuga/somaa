@@ -354,6 +354,7 @@ mpesaRoutes.post('/stk-callback', async (context) => {
   }
 
   if (resultCode !== 0) {
+    console.warn('Daraja STK callback non-zero result:', { checkoutTarget, checkoutRequestId, resultCode, resultDesc: callback.ResultDesc });
     if (checkoutTarget === 'saas') {
       const { error } = await supabase
         .from('saas_invoices')
