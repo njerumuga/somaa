@@ -182,6 +182,7 @@ export default function BillingPage() {
       await loadData();
     } catch (paymentError: unknown) {
       setError(paymentError instanceof Error ? paymentError.message : 'Could not start the subscription payment.');
+      await loadData().catch(() => {});
     } finally {
       setSubmitting(false);
     }
@@ -199,6 +200,12 @@ export default function BillingPage() {
   const currentTermDaysLeft = currentTermDueDate ? daysUntil(currentTermDueDate) : null;
   const currentRate = TIER_PRICING_KES[data.school.subscription_tier];
   const activeSelectedTier = selectedTier ?? data.school.subscription_tier;
+  const isSamePlanTopUp =
+    data.seatSummary.isTopUp && data.school.subscription_tier === activeSelectedTier;
+  const payableSeats = isSamePlanTopUp
+    ? data.seatSummary.additionalLearnersToPay
+    : data.seatSummary.billableLearners;
+  const payableAmountKes = payableSeats * TIER_PRICING_KES[activeSelectedTier];
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -318,7 +325,9 @@ export default function BillingPage() {
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
         >
           {submitting ? <LoaderCircle className="animate-spin" size={17} /> : <Smartphone size={17} />}
-          Pay {activeSelectedTier} via M-Pesa STK Push
+          {payableSeats > 0
+            ? `Pay ${kes(payableAmountKes)} (${payableSeats} seats · ${activeSelectedTier}) via M-Pesa`
+            : `All ${data.activeLearnerCount} active learners covered`}
         </button>
         {hasPendingInvoice && <p className="text-sm text-amber-800">An invoice is awaiting M-Pesa confirmation.</p>}
       </form>
