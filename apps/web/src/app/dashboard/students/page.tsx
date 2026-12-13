@@ -1,11 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, FileDown, LoaderCircle, Pencil, Plus, Printer, Search, Upload, Users } from 'lucide-react';
+import { Camera, CheckCircle2, Download, FileDown, LoaderCircle, Pencil, Plus, Printer, Search, Sparkles, Trash2, Upload, Users } from 'lucide-react';
 import type { LearnerRecord, SchoolStream, StaffRole } from '@somaa/shared';
 
 interface LearnerRow extends LearnerRecord {
   stream: { grade_level: string; stream_name: string } | null;
+}
+
+interface ExtractedDraft {
+  admission_number: string;
+  first_name: string;
+  last_name: string;
+  gender: 'M' | 'F';
+  grade_level: string;
+  stream_name: string;
+  boarding_status: 'day' | 'boarding';
+  guardian_name: string;
+  guardian_phone: string;
+  confidence_note?: string;
 }
 
 interface WorkspaceData {
@@ -51,6 +64,14 @@ export default function StudentsPage() {
   const [savingLearner, setSavingLearner] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [scanTargetStreamId, setScanTargetStreamId] = useState('');
+  const [scanCustomGrade, setScanCustomGrade] = useState('');
+  const [scanCustomStream, setScanCustomStream] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [scannedDrafts, setScannedDrafts] = useState<ExtractedDraft[]>([]);
+  const [scannedSourceType, setScannedSourceType] = useState('');
+  const [scanReviewOpen, setScanReviewOpen] = useState(false);
+  const [syncingDrafts, setSyncingDrafts] = useState(false);
   const [search, setSearch] = useState('');
   const [streamFilter, setStreamFilter] = useState('');
   const [downloadingRosterId, setDownloadingRosterId] = useState('');
@@ -243,33 +264,84 @@ export default function StudentsPage() {
     }
   }
 
-  async function uploadCsv(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSmartScan(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!csvFile) {
-      setError('Choose a CSV file first.');
+      setError('Take a photo or choose a PDF, Word, or CSV file first.');
       return;
     }
 
+    setScanning(true);
     setUploading(true);
     setError('');
     setNotice('');
     try {
       const formData = new FormData();
       formData.set('file', csvFile);
-      const response = await fetch('/api/dashboard/students/import', {
+      if (scanTargetStreamId === '__custom__') {
+        if (scanCustomGrade.trim()) formData.set('grade_level', scanCustomGrade.trim());
+        if (scanCustomStream.trim()) formData.set('stream_name', scanCustomStream.trim());
+      } else if (scanTargetStreamId) {
+        const matched = data.streams.find((s) => s.id === scanTargetStreamId);
+        if (matched) {
+          formData.set('grade_level', matched.grade_level);
+          formData.set('stream_name', matched.stream_name);
+        }
+      }
+
+      const response = await fetch('/api/dashboard/students/smart-scan', {
         method: 'POST',
         body: formData,
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not import this CSV.');
-      setNotice(`${result.created} learner${result.created === 1 ? '' : 's'} imported.`);
+      if (!response.ok) throw new Error(result.error || 'Could not scan this file.');
+      setScannedDrafts(result.learners ?? []);
+      setScannedSourceType(result.sourceType || 'Document');
+      setScanReviewOpen(true);
       setCsvFile(null);
       event.currentTarget.reset();
-      await loadData();
-    } catch (uploadError: unknown) {
-      setError(uploadError instanceof Error ? uploadError.message : 'Could not import this CSV.');
+    } catch (scanError: unknown) {
+      setError(scanError instanceof Error ? scanError.message : 'Could not scan this file.');
     } finally {
+      setScanning(false);
       setUploading(false);
+    }
+  }
+
+  function updateDraft(index: number, patch: Partial<ExtractedDraft>) {
+    setScannedDrafts((current) =>
+      current.map((row, idx) => (idx === index ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function removeDraft(index: number) {
+    setScannedDrafts((current) => current.filter((_, idx) => idx !== index));
+  }
+
+  async function syncScannedDrafts() {
+    if (scannedDrafts.length === 0) return;
+    setSyncingDrafts(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/students/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rows: scannedDrafts,
+          autoCreateStreams: true,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not sync extracted learners.');
+      setScanReviewOpen(false);
+      setScannedDrafts([]);
+      setNotice(`Synced ${result.created} learner${result.created === 1 ? '' : 's'} into the school roster.`);
+      await loadData();
+    } catch (syncError: unknown) {
+      setError(syncError instanceof Error ? syncError.message : 'Could not sync extracted learners.');
+    } finally {
+      setSyncingDrafts(false);
     }
   }
 
@@ -444,9 +516,12 @@ export default function StudentsPage() {
         {canManage && <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-bold text-[#0F172A]">Bulk CSV upload</h2>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
+                <Sparkles size={13} /> Smart Register Scan
+              </div>
+              <h2 className="mt-2 font-bold text-[#0F172A]">Onboard via Book Photo, PDF, Word or CSV</h2>
               <p className="mt-1 text-sm text-slate-600">
-                Import up to 1,000 learners at once. Streams must already exist.
+                Snap a photo of a handwritten class register or upload a PDF, DOCX, or CSV. Missing classes are created automatically.
               </p>
             </div>
             <button
@@ -457,29 +532,71 @@ export default function StudentsPage() {
               <Download size={16} /> Sample CSV
             </button>
           </div>
-          <form onSubmit={uploadCsv} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label className="min-w-0 flex-1 text-sm font-medium text-slate-700">
-              Learner CSV
-              <input
-                className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#065F46]`}
-                type="file"
-                accept=".csv,text/csv"
-                required
-                onChange={(event) => setCsvFile(event.target.files?.[0] ?? null)}
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={uploading || !csvFile}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-            >
-              {uploading ? <LoaderCircle size={16} className="animate-spin" /> : <Upload size={16} />}
-              {uploading ? 'Importing…' : 'Import learners'}
-            </button>
+          <form onSubmit={handleSmartScan} className="mt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm font-medium text-slate-700">
+                Default class / stream <span className="font-normal text-slate-400">(optional)</span>
+                <select
+                  className={fieldClass}
+                  value={scanTargetStreamId}
+                  onChange={(event) => setScanTargetStreamId(event.target.value)}
+                >
+                  <option value="">Auto-detect from document</option>
+                  {data.streams.map((stream) => (
+                    <option key={stream.id} value={stream.id}>
+                      {stream.grade_level} · {stream.stream_name}
+                    </option>
+                  ))}
+                  <option value="__custom__">+ New class / stream (auto-create)</option>
+                </select>
+              </label>
+              <label className="min-w-0 text-sm font-medium text-slate-700">
+                Book photo, PDF, DOCX, or CSV
+                <input
+                  className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#065F46]`}
+                  type="file"
+                  accept="image/*,.pdf,.docx,.csv,.tsv,.txt,application/pdf,text/csv"
+                  required
+                  onChange={(event) => setCsvFile(event.target.files?.[0] ?? null)}
+                />
+              </label>
+            </div>
+            {scanTargetStreamId === '__custom__' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-medium text-slate-700">
+                  New grade / class
+                  <input
+                    className={fieldClass}
+                    placeholder="e.g. Grade 5 or Form 2"
+                    value={scanCustomGrade}
+                    onChange={(event) => setScanCustomGrade(event.target.value)}
+                  />
+                </label>
+                <label className="text-sm font-medium text-slate-700">
+                  Stream name
+                  <input
+                    className={fieldClass}
+                    placeholder="e.g. East or Main"
+                    value={scanCustomStream}
+                    onChange={(event) => setScanCustomStream(event.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className="text-xs leading-5 text-slate-500">
+                Supports phone photos of exercise books, printed PDFs, Word tables, and flexible CSVs. You can review &amp; edit before saving.
+              </p>
+              <button
+                type="submit"
+                disabled={uploading || scanning || !csvFile}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {scanning ? <LoaderCircle size={16} className="animate-spin" /> : <Camera size={16} />}
+                {scanning ? 'Extracting learners…' : 'Scan & preview learners'}
+              </button>
+            </div>
           </form>
-          <p className="mt-3 text-xs leading-5 text-slate-500">
-            Guardian numbers are converted to +254 E.164 format. The import is all-or-nothing if a row is invalid or an admission number already exists.
-          </p>
         </section>}
       </div>
 
@@ -645,6 +762,193 @@ export default function StudentsPage() {
                 </button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {canManage && scanReviewOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !syncingDrafts) setScanReviewOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="smart-scan-review-title"
+            className="my-auto flex max-h-[90vh] w-full max-w-6xl flex-col rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
+                  <Sparkles size={13} /> {scannedSourceType}
+                </div>
+                <h2 id="smart-scan-review-title" className="mt-1.5 text-xl font-bold text-[#0F172A]">
+                  Review &amp; Sync {scannedDrafts.length} Extracted Learner{scannedDrafts.length === 1 ? '' : 's'}
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Verify names, admission numbers, and classes below. Any missing class/stream will be created automatically when you sync.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setScannedDrafts((current) => [
+                    ...current,
+                    {
+                      admission_number: `ADM-${Date.now().toString().slice(-4)}`,
+                      first_name: '',
+                      last_name: '',
+                      gender: 'M',
+                      grade_level: current[0]?.grade_level || 'Grade 5',
+                      stream_name: current[0]?.stream_name || 'Main',
+                      boarding_status: 'day',
+                      guardian_name: '',
+                      guardian_phone: '',
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Plus size={14} /> Add row
+              </button>
+            </div>
+
+            <div className="mt-4 flex-1 overflow-auto rounded-xl border border-slate-200">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Adm No.</th>
+                    <th className="px-3 py-2.5">First Name</th>
+                    <th className="px-3 py-2.5">Last Name</th>
+                    <th className="px-3 py-2.5">Gender</th>
+                    <th className="px-3 py-2.5">Grade / Class</th>
+                    <th className="px-3 py-2.5">Stream</th>
+                    <th className="px-3 py-2.5">Boarding</th>
+                    <th className="px-3 py-2.5">Guardian Name</th>
+                    <th className="px-3 py-2.5">Guardian Phone</th>
+                    <th className="px-3 py-2.5 text-right">Remove</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {scannedDrafts.map((row, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50">
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-28 rounded border border-slate-300 px-2 py-1.5 text-xs font-medium"
+                          value={row.admission_number}
+                          onChange={(e) => updateDraft(idx, { admission_number: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-28 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          value={row.first_name}
+                          onChange={(e) => updateDraft(idx, { first_name: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-32 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          value={row.last_name}
+                          onChange={(e) => updateDraft(idx, { last_name: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          value={row.gender}
+                          onChange={(e) => updateDraft(idx, { gender: e.target.value as 'M' | 'F' })}
+                        >
+                          <option value="M">M</option>
+                          <option value="F">F</option>
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-24 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          value={row.grade_level}
+                          onChange={(e) => updateDraft(idx, { grade_level: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-24 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          value={row.stream_name}
+                          onChange={(e) => updateDraft(idx, { stream_name: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          value={row.boarding_status}
+                          onChange={(e) =>
+                            updateDraft(idx, { boarding_status: e.target.value as 'day' | 'boarding' })
+                          }
+                        >
+                          <option value="day">Day</option>
+                          <option value="boarding">Boarding</option>
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-32 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          placeholder="Optional"
+                          value={row.guardian_name}
+                          onChange={(e) => updateDraft(idx, { guardian_name: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          className="w-32 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          placeholder="+2547..."
+                          value={row.guardian_phone}
+                          onChange={(e) => updateDraft(idx, { guardian_phone: e.target.value })}
+                        />
+                      </td>
+                      <td className="px-2 py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => removeDraft(idx)}
+                          aria-label="Remove learner row"
+                          className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <p className="text-xs text-slate-500">
+                Tip: If a guardian phone is entered without a name, Somaa fills in &ldquo;Parent of [First Name]&rdquo; automatically.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  disabled={syncingDrafts}
+                  onClick={() => setScanReviewOpen(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={syncingDrafts || scannedDrafts.length === 0}
+                  onClick={() => void syncScannedDrafts()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {syncingDrafts ? <LoaderCircle size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                  {syncingDrafts
+                    ? 'Syncing to roster…'
+                    : `Sync ${scannedDrafts.length} learner${scannedDrafts.length === 1 ? '' : 's'} to roster`}
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       )}
