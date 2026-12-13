@@ -14,7 +14,12 @@ export interface ExtractedLearnerDraft {
   confidence_note?: string;
 }
 
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash-lite',
+];
 
 function normalizeGender(raw: string): 'M' | 'F' {
   const val = raw.trim().toLowerCase();
@@ -234,55 +239,85 @@ async function extractWithGemini(
     .filter(Boolean)
     .join('\n');
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: prompt }, ...parts],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'OBJECT',
-            properties: {
-              learners: {
-                type: 'ARRAY',
-                items: {
-                  type: 'OBJECT',
-                  properties: {
-                    admission_number: { type: 'STRING' },
-                    first_name: { type: 'STRING' },
-                    last_name: { type: 'STRING' },
-                    gender: { type: 'STRING', enum: ['M', 'F'] },
-                    grade_level: { type: 'STRING' },
-                    stream_name: { type: 'STRING' },
-                    boarding_status: { type: 'STRING', enum: ['day', 'boarding'] },
-                    guardian_name: { type: 'STRING' },
-                    guardian_phone: { type: 'STRING' },
-                  },
-                  required: ['first_name', 'last_name', 'gender'],
-                },
+  const requestBody = JSON.stringify({
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: prompt }, ...parts],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          learners: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                admission_number: { type: 'STRING' },
+                first_name: { type: 'STRING' },
+                last_name: { type: 'STRING' },
+                gender: { type: 'STRING', enum: ['M', 'F'] },
+                grade_level: { type: 'STRING' },
+                stream_name: { type: 'STRING' },
+                boarding_status: { type: 'STRING', enum: ['day', 'boarding'] },
+                guardian_name: { type: 'STRING' },
+                guardian_phone: { type: 'STRING' },
               },
+              required: ['first_name', 'last_name', 'gender'],
             },
-            required: ['learners'],
           },
         },
-      }),
-      signal: AbortSignal.timeout(55000),
+        required: ['learners'],
+      },
     },
-  );
+  });
 
-  const payload = await response.json();
-  if (!response.ok) {
-    const apiMsg = payload?.error?.message || `Gemini API returned ${response.status}`;
-    throw new Error(`Smart scan failed: ${apiMsg}`);
+  let payload: any = null;
+  let lastError = 'Gemini models are temporarily busy. Please try again in a few seconds.';
+
+  for (const model of GEMINI_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+          signal: AbortSignal.timeout(45000),
+        },
+      );
+
+      payload = await response.json();
+      if (response.ok) {
+        lastError = '';
+        break;
+      }
+
+      const apiMsg: string = payload?.error?.message || `Gemini API returned ${response.status}`;
+      lastError = apiMsg;
+      const isTransient =
+        response.status === 429 ||
+        response.status === 503 ||
+        /high demand|overloaded|try again|unavailable|no longer available|not found/i.test(apiMsg);
+
+      if (!isTransient) {
+        throw new Error(`Smart scan failed: ${apiMsg}`);
+      }
+      if (attempt === 0 && (response.status === 429 || response.status === 503)) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      } else {
+        break;
+      }
+    }
+    if (!lastError) break;
+  }
+
+  if (lastError) {
+    throw new Error(`Smart scan failed: ${lastError}`);
   }
 
   const rawText: string =
