@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '../../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../../lib/staff-auth';
 import { parseLearnerCsv } from '../../../../../lib/learner-import';
+import { formatSeatLimitError, getSchoolSeatSummary } from '../../../../../lib/seat-capacity';
 
 export async function POST(request: Request) {
   const staff = await getStaffContext(['admin', 'principal']);
@@ -34,7 +35,28 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data, error } = await createSupabaseAdminClient().rpc('import_learners_for_school', {
+  const supabase = createSupabaseAdminClient();
+  const admissionNumbers = learners.map((row) => row.admission_number);
+  const { data: existingRows } = await supabase
+    .from('learners')
+    .select('admission_number')
+    .eq('school_id', staff.schoolId)
+    .in('admission_number', admissionNumbers);
+
+  const existingSet = new Set((existingRows ?? []).map((row) => row.admission_number));
+  const netNewCount = learners.filter((row) => !existingSet.has(row.admission_number)).length;
+
+  if (netNewCount > 0) {
+    const seatSummary = await getSchoolSeatSummary(supabase, staff.schoolId);
+    if (seatSummary.activeLearnerCount + netNewCount > seatSummary.maxAllowedLearners) {
+      return NextResponse.json(
+        { error: formatSeatLimitError(seatSummary, netNewCount) },
+        { status: 402 },
+      );
+    }
+  }
+
+  const { data, error } = await supabase.rpc('import_learners_for_school', {
     p_school_id: staff.schoolId,
     p_rows: learners,
   });

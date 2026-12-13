@@ -36,6 +36,17 @@ interface BillingData {
     trial_ends_at: string;
   };
   activeLearnerCount: number;
+  minBillableLearners: number;
+  seatSummary: {
+    effectiveStatus: SubscriptionStatus;
+    activeLearnerCount: number;
+    paidLearnersThisTerm: number;
+    maxAllowedLearners: number;
+    remainingSeats: number;
+    billableLearners: number;
+    additionalLearnersToPay: number;
+    isTopUp: boolean;
+  };
   currentTerm: {
     id: string;
     academic_year: number;
@@ -194,7 +205,7 @@ export default function BillingPage() {
       <p className="text-sm font-semibold text-[#D97706]">SOMAA ACCOUNT</p>
       <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">Subscription &amp; billing</h1>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-        Manage your plan and pay Somaa's termly subscription by M-Pesa. Pricing is based on active learners at the start of checkout.
+        Manage your plan and pay Somaa's termly subscription by M-Pesa. Only active learners are counted (minimum 50 learner seats per term) — teachers and non-teaching staff are always unlimited and free.
       </p>
 
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
@@ -210,9 +221,16 @@ export default function BillingPage() {
           <p className="mt-2 text-sm text-slate-600">{kes(currentRate)} per active learner per term</p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-sm font-medium text-slate-500">Active learners</p>
-          <p className="mt-2 text-2xl font-bold text-[#0F172A]">{data.activeLearnerCount.toLocaleString('en-KE')}</p>
-          <p className="mt-2 text-sm text-slate-600">Current-plan estimate: {kes(data.activeLearnerCount * currentRate)} per term</p>
+          <p className="text-sm font-medium text-slate-500">Active learners &amp; unlocked seats</p>
+          <p className="mt-2 text-2xl font-bold text-[#0F172A]">
+            {data.activeLearnerCount.toLocaleString('en-KE')}
+            <span className="ml-2 text-sm font-medium text-slate-500">
+              / {data.seatSummary.maxAllowedLearners.toLocaleString('en-KE')} max seats
+            </span>
+          </p>
+          <p className="mt-2 text-xs text-slate-600">
+            Billable seats: {data.seatSummary.billableLearners} (min {data.minBillableLearners}) · <span className="font-semibold text-[#065F46]">Staff unlimited &amp; free</span>
+          </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-sm font-medium text-slate-500">{effectiveStatus === 'trialing' ? 'Free trial' : 'Term renewal'}</p>
@@ -262,7 +280,7 @@ export default function BillingPage() {
                 <span className="ml-1 text-sm font-medium text-slate-500">/ learner / term</span>
               </p>
               <p className="mt-2 text-sm font-semibold text-[#0F172A]">
-                Estimated total: {kes(data.activeLearnerCount * TIER_PRICING_KES[tier])}
+                Termly total ({data.seatSummary.billableLearners} seats): {kes(data.seatSummary.billableLearners * TIER_PRICING_KES[tier])}
               </p>
               <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4">
                 {features.map(([feature, label]) => {
@@ -296,7 +314,7 @@ export default function BillingPage() {
           />
         </label>
         <button
-          disabled={submitting || !data.currentTerm || data.activeLearnerCount === 0 || hasPendingInvoice}
+          disabled={submitting || !data.currentTerm || hasPendingInvoice || (data.seatSummary.isTopUp && activeSelectedTier === data.school.subscription_tier && data.seatSummary.additionalLearnersToPay === 0)}
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
         >
           {submitting ? <LoaderCircle className="animate-spin" size={17} /> : <Smartphone size={17} />}

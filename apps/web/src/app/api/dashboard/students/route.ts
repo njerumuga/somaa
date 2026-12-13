@@ -4,6 +4,7 @@ import { normalizeKenyanPhone } from '@somaa/shared';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
 import { normalizeLearnerRow } from '../../../../lib/learner-import';
+import { formatSeatLimitError, getSchoolSeatSummary } from '../../../../lib/seat-capacity';
 
 const WORD_NUMBERS: Record<string, string> = {
   one: '1',
@@ -201,6 +202,23 @@ export async function POST(request: Request) {
       { error: error instanceof Error ? error.message : 'Learner details are invalid.' },
       { status: 400 },
     );
+  }
+
+  const { data: existingLearner } = await supabase
+    .from('learners')
+    .select('id')
+    .eq('school_id', staff.schoolId)
+    .eq('admission_number', learner.admission_number)
+    .maybeSingle();
+
+  if (!existingLearner) {
+    const seatSummary = await getSchoolSeatSummary(supabase, staff.schoolId);
+    if (seatSummary.activeLearnerCount + 1 > seatSummary.maxAllowedLearners) {
+      return NextResponse.json(
+        { error: formatSeatLimitError(seatSummary, 1) },
+        { status: 402 },
+      );
+    }
   }
 
   const { data, error } = await supabase.rpc('import_learners_for_school', {
