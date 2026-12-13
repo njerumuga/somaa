@@ -28,7 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     if (!error && schools) {
       for (const school of schools) {
-        if (!school.slug) continue;
+        if (!school.slug || school.slug.includes('localhost')) continue;
         const lastModified = school.created_at ? new Date(school.created_at) : new Date();
 
         routes.push({
