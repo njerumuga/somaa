@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ExternalLink, ImagePlus, LoaderCircle, Save, Trash2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, Globe, ImagePlus, LoaderCircle, Save, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import {
   defaultWebsiteConfig,
@@ -410,6 +410,18 @@ export default function WebsiteBuilderPage() {
 
   const config = settings.website_config;
   const setText = (key: TextConfigField) => (value: string) => updateTextConfig(key, value);
+  const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke')
+    .toLowerCase()
+    .replace(/\.$/, '');
+  const cleanSubdomainUrl = `https://${settings.slug}.${rootDomain}`;
+  const cleanDirectUrl = `https://${rootDomain}/sites/${encodeURIComponent(settings.slug)}`;
+
+  function copySchoolUrl(url: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(url);
+      setMessage(`Copied live website link: ${url}`);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -433,6 +445,53 @@ export default function WebsiteBuilderPage() {
       </div>
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="mt-5 flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800"><Check size={16} /> {message}</p>}
+
+      <div className="mt-5 grid gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 lg:grid-cols-12 lg:items-center">
+        <div className="lg:col-span-7">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#065F46]">
+            <Globe size={14} /> Published School Website &amp; Parent Link
+          </div>
+          <p className="mt-1 text-xs text-slate-600">
+            Share this official link with parents on WhatsApp, flyers, and fee structures. Google automatically indexes your school by name and county.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <code className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800">
+              {cleanDirectUrl}
+            </code>
+            <button
+              type="button"
+              onClick={() => copySchoolUrl(cleanDirectUrl)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Copy size={13} /> Copy Link
+            </button>
+            <a
+              href={cleanDirectUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#065F46] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Open Live Site <ExternalLink size={13} />
+            </a>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Subdomain address: <span className="font-mono font-semibold text-slate-700">{cleanSubdomainUrl}</span>
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs lg:col-span-5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Google Search Preview
+          </p>
+          <p className="mt-1 truncate text-[11px] text-slate-500">{cleanSubdomainUrl}</p>
+          <p className="mt-0.5 truncate text-sm font-semibold text-blue-700">
+            {settings.name} — Official School Website ({settings.county ? `${settings.county}, Kenya` : 'Kenya'})
+          </p>
+          <p className="mt-1 line-clamp-2 text-xs text-slate-600">
+            {config.about_summary || config.tagline || config.motto || `Official website for ${settings.name}. View admissions, term dates, fee structures, and parent updates.`}
+          </p>
+        </div>
+      </div>
 
       <div className="mt-7 border-b border-slate-200">
         <div className="-mb-px flex gap-2 overflow-x-auto" role="tablist" aria-label="Website settings">

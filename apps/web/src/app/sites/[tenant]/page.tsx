@@ -141,13 +141,60 @@ export async function generateMetadata({
 }: TenantPageProps): Promise<Metadata> {
   const { tenant } = await params;
   const school = await getSchool(tenant);
+  const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke')
+    .toLowerCase()
+    .replace(/\.$/, '');
+
+  if (!school) {
+    return {
+      title: 'School Website | Somaa',
+      description: 'Official school portal powered by Somaa.',
+    };
+  }
+
+  const locationLabel = school.county ? `${school.county}, Kenya` : 'Kenya';
+  const title = `${school.name} — Official School Website (${locationLabel})`;
+  const description =
+    school.website_config.about_summary ||
+    school.website_config.tagline ||
+    school.motto ||
+    `Official website for ${school.name} in ${locationLabel}. View admissions, term dates, fee structures, and parent updates.`;
+  const canonicalUrl = school.custom_domain
+    ? `https://${school.custom_domain}`
+    : `https://${school.slug}.${rootDomain}`;
 
   return {
-    title: school ? `${school.name} | Official School Website` : 'School website | Somaa',
-    description:
-      school?.website_config.about_summary ||
-      school?.motto ||
-      `Learn more about ${school?.name ?? 'this school'} in ${school?.county ?? 'Kenya'}.`,
+    title,
+    description,
+    keywords: [
+      school.name,
+      `${school.name} Kenya`,
+      school.county ? `${school.name} ${school.county}` : '',
+      school.county ? `schools in ${school.county}` : '',
+      'admissions',
+      'fee structure',
+      'Somaa',
+    ].filter(Boolean),
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: school.name,
+      type: 'website',
+      ...(school.website_config.hero_image_url || school.logo_url
+        ? {
+            images: [
+              {
+                url: (school.website_config.hero_image_url || school.logo_url) as string,
+                alt: school.name,
+              },
+            ],
+          }
+        : {}),
+    },
   };
 }
 
@@ -207,8 +254,42 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
     school.trial_ends_at,
   );
 
+  const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke')
+    .toLowerCase()
+    .replace(/\.$/, '');
+  const schoolUrl = school.custom_domain
+    ? `https://${school.custom_domain}`
+    : `https://${school.slug}.${rootDomain}`;
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'School',
+    name: school.name,
+    url: schoolUrl,
+    ...(school.logo_url ? { logo: school.logo_url } : {}),
+    ...(school.website_config.about_summary || school.motto
+      ? { description: school.website_config.about_summary || school.motto }
+      : {}),
+    ...(school.phone ? { telephone: school.phone } : {}),
+    ...(school.email ? { email: school.email } : {}),
+    ...(school.county
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            addressRegion: school.county,
+            addressCountry: 'KE',
+          },
+        }
+      : {}),
+  };
+
   return (
-    <PublicSchoolSite
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <PublicSchoolSite
       school={{
         id: school.id,
         name: school.name,
@@ -253,6 +334,7 @@ export default async function SchoolWebsitePage({ params, searchParams }: Tenant
           bankAccountName: gatewayRow?.bank_account_name ?? null,
         },
       }}
-    />
+      />
+    </>
   );
 }
