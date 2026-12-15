@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { isValidSchoolSlug, type SchoolOnboardingInput } from '@somaa/shared';
+import { isValidSchoolSlug, TIER_PRICING_KES, type SchoolOnboardingInput, type SubscriptionTier } from '@somaa/shared';
 
-type OnboardingForm = SchoolOnboardingInput;
+type OnboardingForm = SchoolOnboardingInput & { tier: SubscriptionTier };
 
 const initialForm: OnboardingForm = {
   name: '',
@@ -14,6 +14,7 @@ const initialForm: OnboardingForm = {
   email: '',
   phone: '',
   password: '',
+  tier: 'growth',
 };
 
 function toSlug(value: string) {
@@ -141,6 +142,44 @@ export default function OnboardingPage() {
               </p>
 
               <form className="mt-8 space-y-5" onSubmit={submit}>
+                <div>
+                  <span className="block text-sm font-medium text-slate-700">
+                    Choose your 1-month free trial plan (upgrade or downgrade anytime)
+                  </span>
+                  <div className="mt-2 grid gap-3 sm:grid-cols-3">
+                    {([
+                      { tier: 'starter', title: 'Starter', desc: 'Website, students, attendance & CBC exams' },
+                      { tier: 'growth', title: 'Growth', desc: 'M-Pesa, WhatsApp, SMS, sickbay & payroll' },
+                      { tier: 'enterprise', title: 'Enterprise', desc: 'Live bus GPS, gate OTP & multi-campus' },
+                    ] as const).map((item) => {
+                      const active = form.tier === item.tier;
+                      return (
+                        <button
+                          key={item.tier}
+                          type="button"
+                          onClick={() => updateField('tier', item.tier)}
+                          className={`rounded-xl border p-3.5 text-left transition ${
+                            active
+                              ? 'border-[#065F46] bg-emerald-50/70 ring-2 ring-emerald-100'
+                              : 'border-slate-200 bg-white hover:border-emerald-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#0F172A]">{item.title}</span>
+                            <span className="text-xs font-bold text-[#065F46]">
+                              KSh {TIER_PRICING_KES[item.tier]}/learner
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs leading-5 text-slate-600">{item.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="mt-1.5 block text-xs text-slate-500">
+                    Full 30-day free trial included before your first termly M-Pesa payment.
+                  </span>
+                </div>
+
                 <label className="block text-sm font-medium text-slate-700">
                   School name
                   <input

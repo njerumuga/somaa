@@ -29,6 +29,7 @@ const onboardingSchema = z.object({
     .trim()
     .regex(/^\+254[17]\d{8}$/, 'Enter a Kenyan mobile number, e.g. +254712345678.'),
   password: z.string().min(12).max(128),
+  tier: z.enum(['starter', 'growth', 'enterprise']).optional().default('growth'),
 });
 
 async function rollbackProvisioning(
@@ -124,12 +125,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'That subdomain is already taken.' }, { status: 409 });
   }
 
+  const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: school, error: schoolError } = await supabase
     .from('schools')
     .insert({
       name: input.name,
       slug: input.slug,
       county: input.county,
+      subscription_tier: input.tier,
+      subscription_status: 'trialing',
+      trial_ends_at: trialEndsAt,
     })
     .select('id')
     .single();

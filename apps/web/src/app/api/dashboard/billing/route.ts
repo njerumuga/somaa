@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { normalizeKenyanPhone, TIER_PRICING_KES, type SubscriptionTier } from '@somaa/shared';
+import { getEffectiveSubscriptionStatus, normalizeKenyanPhone, TIER_PRICING_KES, type SubscriptionStatus, type SubscriptionTier } from '@somaa/shared';
 import { z } from 'zod';
 import { createSupabaseAdminClient } from '../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../lib/staff-auth';
@@ -10,6 +10,11 @@ import { requestWorker, workerError } from '../../../../lib/worker-client';
 const requestSchema = z.object({
   tier: z.enum(['starter', 'growth', 'enterprise']),
   phone: z.string().trim().min(8).max(24),
+  learnerCount: z.coerce.number().int().min(MIN_BILLABLE_LEARNERS).max(100_000).optional(),
+});
+
+const trialSwitchSchema = z.object({
+  tier: z.enum(['starter', 'growth', 'enterprise']),
 });
 
 export async function GET() {
@@ -60,6 +65,60 @@ export async function GET() {
     rates: TIER_PRICING_KES,
     invoices: invoicesResult.data,
   }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+
+
+export async function PATCH(request: Request) {
+  const staff = await getStaffContext(['admin', 'principal'], null);
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+  }
+  const parsed = trialSwitchSchema.safeParse(payload);
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Select a valid subscription plan.' }, { status: 400 });
+  }
+
+  const supabase = createSupabaseAdminClient();
+  const { data: school, error: schoolError } = await supabase
+    .from('schools')
+    .select('id, subscription_status, trial_ends_at')
+    .eq('id', staff.schoolId)
+    .maybeSingle();
+
+  if (schoolError || !school) {
+    return NextResponse.json({ error: 'Could not load school subscription.' }, { status: 500 });
+  }
+
+  const effectiveStatus = getEffectiveSubscriptionStatus(
+    school.subscription_status as SubscriptionStatus,
+    school.trial_ends_at,
+  );
+
+  if (effectiveStatus !== 'trialing') {
+    return NextResponse.json(
+      { error: 'Free plan switching is available during your 1-month trial. Pay via M-Pesa below to activate or change a paid termly plan.' },
+      { status: 409 },
+    );
+  }
+
+  const { error: updateError } = await supabase
+    .from('schools')
+    .update({ subscription_tier: parsed.data.tier })
+    .eq('id', staff.schoolId);
+
+  if (updateError) {
+    return NextResponse.json({ error: 'Could not switch your trial plan.' }, { status: 500 });
+  }
+
+  return NextResponse.json({ updated: true, tier: parsed.data.tier });
 }
 
 export async function POST(request: Request) {
@@ -121,9 +180,12 @@ export async function POST(request: Request) {
   const tier: SubscriptionTier = parsed.data.tier;
   const isSamePlanTopUp =
     seatSummary.isTopUp && school.subscription_tier === tier;
-  const learnerCount = isSamePlanTopUp
+  const defaultLearners = isSamePlanTopUp
     ? seatSummary.additionalLearnersToPay
     : seatSummary.billableLearners;
+  const learnerCount = parsed.data.learnerCount
+    ? Math.max(MIN_BILLABLE_LEARNERS, seatSummary.activeLearnerCount, parsed.data.learnerCount)
+    : defaultLearners;
 
   if (learnerCount < 1) {
     return NextResponse.json(

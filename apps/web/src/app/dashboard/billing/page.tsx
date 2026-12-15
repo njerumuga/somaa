@@ -122,6 +122,8 @@ function formatDate(value: string) {
 export default function BillingPage() {
   const [data, setData] = useState<BillingData | null>(null);
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier | null>(null);
+  const [customSeats, setCustomSeats] = useState<string>('');
+  const [switchingPlan, setSwitchingPlan] = useState(false);
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -163,6 +165,28 @@ export default function BillingPage() {
     return () => window.clearInterval(intervalId);
   }, [hasPendingInvoice, loadData]);
 
+  async function switchTrialPlan(tier: SubscriptionTier) {
+    setSwitchingPlan(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/billing', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tier }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not switch trial plan.');
+      setSelectedTier(tier);
+      setNotice(`Your 1-month free trial is now on the ${tier.toUpperCase()} plan.`);
+      await loadData();
+    } catch (switchError: unknown) {
+      setError(switchError instanceof Error ? switchError.message : 'Could not switch trial plan.');
+    } finally {
+      setSwitchingPlan(false);
+    }
+  }
+
   async function paySubscription(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const tier = selectedTier ?? data?.school.subscription_tier;
@@ -174,7 +198,7 @@ export default function BillingPage() {
       const response = await fetch('/api/dashboard/billing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier, phone }),
+        body: JSON.stringify({ tier, phone, learnerCount: payableSeats }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not start the subscription payment.');
@@ -202,9 +226,13 @@ export default function BillingPage() {
   const activeSelectedTier = selectedTier ?? data.school.subscription_tier;
   const isSamePlanTopUp =
     data.seatSummary.isTopUp && data.school.subscription_tier === activeSelectedTier;
-  const payableSeats = isSamePlanTopUp
-    ? data.seatSummary.additionalLearnersToPay
+  const minSeatsRequired = isSamePlanTopUp
+    ? Math.max(data.minBillableLearners, data.seatSummary.additionalLearnersToPay)
     : data.seatSummary.billableLearners;
+  const parsedCustomSeats = Number.parseInt(customSeats, 10);
+  const payableSeats = Number.isFinite(parsedCustomSeats) && parsedCustomSeats >= minSeatsRequired
+    ? parsedCustomSeats
+    : minSeatsRequired;
   const payableAmountKes = payableSeats * TIER_PRICING_KES[activeSelectedTier];
 
   return (
@@ -258,9 +286,27 @@ export default function BillingPage() {
       </section>
 
       <section className="mt-8">
-        <div>
-          <h2 className="text-xl font-bold text-[#0F172A]">Choose a termly plan</h2>
-          <p className="mt-1 text-sm text-slate-600">A plan change takes effect after M-Pesa confirms payment.</p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-[#0F172A]">Choose a termly plan</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {effectiveStatus === 'trialing'
+                ? 'During your 1-month free trial, you can upgrade or downgrade plans anytime before paying.'
+                : 'A plan change takes effect after M-Pesa confirms payment.'}
+            </p>
+          </div>
+          <label className="block text-sm font-medium text-slate-700 sm:w-64">
+            Learner seats (minimum {minSeatsRequired})
+            <input
+              type="number"
+              min={minSeatsRequired}
+              max={100000}
+              step={1}
+              value={customSeats || String(minSeatsRequired)}
+              onChange={(event) => setCustomSeats(event.target.value)}
+              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[#0F172A] outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+            />
+          </label>
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
           {TIER_DETAILS.map(({ tier, summary, features }) => (
@@ -275,11 +321,21 @@ export default function BillingPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedTier(tier)}
+                  disabled={switchingPlan}
+                  onClick={() => {
+                    setSelectedTier(tier);
+                    if (effectiveStatus === 'trialing' && data.school.subscription_tier !== tier) {
+                      void switchTrialPlan(tier);
+                    }
+                  }}
                   aria-pressed={activeSelectedTier === tier}
                   className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-semibold ${activeSelectedTier === tier ? 'bg-emerald-100 text-[#065F46]' : 'bg-slate-100 text-slate-700 hover:bg-emerald-50'}`}
                 >
-                  {activeSelectedTier === tier ? <span className="inline-flex items-center gap-1"><BadgeCheck size={16} /> Selected</span> : 'Select'}
+                  {activeSelectedTier === tier
+                    ? <span className="inline-flex items-center gap-1"><BadgeCheck size={16} /> Selected</span>
+                    : effectiveStatus === 'trialing'
+                      ? 'Switch trial plan'
+                      : 'Select'}
                 </button>
               </div>
               <p className="mt-4 text-2xl font-extrabold text-[#065F46]">
@@ -287,7 +343,7 @@ export default function BillingPage() {
                 <span className="ml-1 text-sm font-medium text-slate-500">/ learner / term</span>
               </p>
               <p className="mt-2 text-sm font-semibold text-[#0F172A]">
-                Termly total ({data.seatSummary.billableLearners} seats): {kes(data.seatSummary.billableLearners * TIER_PRICING_KES[tier])}
+                Termly total ({payableSeats} seats): {kes(payableSeats * TIER_PRICING_KES[tier])}
               </p>
               <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4">
                 {features.map(([feature, label]) => {

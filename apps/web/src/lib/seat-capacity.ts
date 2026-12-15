@@ -2,7 +2,7 @@ import { getEffectiveSubscriptionStatus, type SubscriptionStatus, type Subscript
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const MIN_BILLABLE_LEARNERS = 50;
-export const TRIAL_LEARNER_LIMIT = 50;
+export const TRIAL_LEARNER_LIMIT = 2000;
 export const GRACE_BUFFER_RATIO = 0.1;
 
 export interface SchoolSeatSummary {
