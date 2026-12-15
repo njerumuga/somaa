@@ -25,10 +25,9 @@ export interface SmartTimetableExtraction {
 }
 
 const GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.5-flash',
-  'gemini-3-flash-preview',
+  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
+  'gemini-3-flash-preview',
 ];
 
 function normalizeTime(raw: unknown, fallback: string): string {
@@ -84,11 +83,7 @@ export async function extractTimetableWithGemini(options: {
     const textContent = new TextDecoder('utf-8', { fatal: false }).decode(fileBytes).slice(0, 120_000);
     parts.push({ text: `File (${fileName}):\n${textContent}` });
   } else {
-    let binary = '';
-    for (let i = 0; i < fileBytes.length; i += 1) {
-      binary += String.fromCharCode(fileBytes[i]);
-    }
-    const base64 = Buffer.from(binary, 'binary').toString('base64');
+    const base64 = Buffer.from(fileBytes).toString('base64');
     const resolvedMime =
       mimeType && mimeType !== 'application/octet-stream'
         ? mimeType
@@ -112,16 +107,12 @@ export async function extractTimetableWithGemini(options: {
   if (defaultStream) hintLines.push(`Default Stream if not shown on document: ${defaultStream}`);
 
   const prompt = [
-    'You are an expert Kenyan school timetable digitizer (CBC Primary, Junior School JSS, and Secondary).',
-    'Extract ALL bell schedule slots (periods, times, breaks, lunch, assembly, clubs, games) AND all class subject lessons from this timetable image or document.',
+    'Extract the Kenyan school bell schedule and class timetable lessons from this document.',
     'Rules:',
-    '- day_of_week MUST be an integer: 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday.',
-    '- period_index MUST be sequential 1..20 in chronological order across the school day (including breaks/lunch/games so every row/column has its exact slot number).',
-    '- start_time and end_time MUST be 24-hour HH:MM (e.g. "08:00", "08:40", "13:10"). If only one time or period duration is shown, infer logical sequential times.',
-    '- slot_type MUST be one of: "lesson", "break", "lunch", "assembly", "clubs", "games".',
-    '- If the timetable shows a standard bell schedule across Monday–Friday, output bellSlots for every active day (1..5) so each day has complete periods.',
-    '- For every teaching cell in entries, extract grade_level (e.g. "Grade 5", "Form 2"), stream_name (e.g. "East", "Blue", "A"), day_of_week, period_index (matching the bell slot period_index), subject_name, teacher_name (if listed, else ""), and room_name (if listed, else "").',
-    '- Expand abbreviations cleanly where clear (e.g. "MATH" -> "Mathematics", "ENG" -> "English", "KISW" -> "Kiswahili", "SCI" -> "Integrated Science" or "Science", "SST" -> "Social Studies", "CRE" -> "CRE").',
+    '- activeDays: integers 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat present on the timetable.',
+    '- bellTemplate: list each chronological time slot of the day ONCE with period_index (1..20), start_time (24h HH:MM), end_time (24h HH:MM), label, and slot_type ("lesson", "break", "lunch", "assembly", "clubs", or "games").',
+    '- entries: list every teaching lesson cell with grade_level (e.g. "Grade 5"), stream_name (e.g. "East" or "A"), day_of_week (1..6), period_index (matching bellTemplate), subject_name, teacher_name (or ""), and room_name (or "").',
+    '- Keep output concise and accurate.',
     ...hintLines,
   ].join('\n');
 
@@ -134,16 +125,20 @@ export async function extractTimetableWithGemini(options: {
     ],
     generationConfig: {
       temperature: 0.1,
+      thinkingConfig: { thinkingBudget: 0 },
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
         properties: {
-          bellSlots: {
+          activeDays: {
+            type: 'ARRAY',
+            items: { type: 'INTEGER' },
+          },
+          bellTemplate: {
             type: 'ARRAY',
             items: {
               type: 'OBJECT',
               properties: {
-                day_of_week: { type: 'INTEGER' },
                 period_index: { type: 'INTEGER' },
                 start_time: { type: 'STRING' },
                 end_time: { type: 'STRING' },
@@ -153,7 +148,7 @@ export async function extractTimetableWithGemini(options: {
                   enum: ['lesson', 'break', 'lunch', 'assembly', 'clubs', 'games'],
                 },
               },
-              required: ['day_of_week', 'period_index', 'start_time', 'end_time', 'label', 'slot_type'],
+              required: ['period_index', 'start_time', 'end_time', 'label', 'slot_type'],
             },
           },
           entries: {
@@ -173,7 +168,7 @@ export async function extractTimetableWithGemini(options: {
             },
           },
         },
-        required: ['bellSlots', 'entries'],
+        required: ['activeDays', 'bellTemplate', 'entries'],
       },
     },
   });
@@ -182,41 +177,33 @@ export async function extractTimetableWithGemini(options: {
   let lastError = 'Gemini models are temporarily busy. Please try again in a few seconds.';
 
   for (const model of GEMINI_MODELS) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: AbortSignal.timeout(50000),
-        },
-      );
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+        signal: AbortSignal.timeout(45000),
+      },
+    );
 
-      payload = (await response.json()) as Record<string, unknown>;
-      if (response.ok) {
-        lastError = '';
-        break;
-      }
-
-      const errObj = payload?.error as { message?: string } | undefined;
-      const apiMsg = errObj?.message || `Gemini API returned ${response.status}`;
-      lastError = apiMsg;
-      const isTransient =
-        response.status === 429 ||
-        response.status === 503 ||
-        /high demand|overloaded|try again|unavailable|no longer available|not found/i.test(apiMsg);
-
-      if (!isTransient) {
-        throw new Error(`Smart scan failed: ${apiMsg}`);
-      }
-      if (attempt === 0 && (response.status === 429 || response.status === 503)) {
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-      } else {
-        break;
-      }
+    payload = (await response.json()) as Record<string, unknown>;
+    if (response.ok) {
+      lastError = '';
+      break;
     }
-    if (!lastError) break;
+
+    const errObj = payload?.error as { message?: string } | undefined;
+    const apiMsg = errObj?.message || `Gemini API returned ${response.status}`;
+    lastError = apiMsg;
+    const isTransient =
+      response.status === 429 ||
+      response.status === 503 ||
+      /high demand|overloaded|try again|unavailable|no longer available|not found|thinking/i.test(apiMsg);
+
+    if (!isTransient) {
+      throw new Error(`Smart scan failed: ${apiMsg}`);
+    }
   }
 
   if (lastError) {
@@ -225,7 +212,11 @@ export async function extractTimetableWithGemini(options: {
 
   const candidates = payload?.candidates as Array<{ content?: { parts?: Array<{ text?: string }> } }> | undefined;
   const rawText = candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
-  let parsed: { bellSlots?: Array<Record<string, unknown>>; entries?: Array<Record<string, unknown>> };
+  let parsed: {
+    activeDays?: number[];
+    bellTemplate?: Array<Record<string, unknown>>;
+    entries?: Array<Record<string, unknown>>;
+  };
   try {
     parsed = JSON.parse(rawText);
   } catch {
@@ -233,23 +224,6 @@ export async function extractTimetableWithGemini(options: {
   }
 
   const allowedTypes = new Set<ExtractedSlotType>(['lesson', 'break', 'lunch', 'assembly', 'clubs', 'games']);
-
-  const bellSlots: ExtractedBellSlot[] = (parsed.bellSlots ?? [])
-    .map((slot, idx) => {
-      const day = Math.min(6, Math.max(1, Number(slot.day_of_week) || 1));
-      const period = Math.min(20, Math.max(1, Number(slot.period_index) || idx + 1));
-      const slotTypeRaw = String(slot.slot_type ?? 'lesson').toLowerCase() as ExtractedSlotType;
-      const slot_type: ExtractedSlotType = allowedTypes.has(slotTypeRaw) ? slotTypeRaw : 'lesson';
-      return {
-        day_of_week: day,
-        period_index: period,
-        start_time: normalizeTime(slot.start_time, '08:00'),
-        end_time: normalizeTime(slot.end_time, '08:40'),
-        label: normalizeTitle(String(slot.label ?? ''), slot_type === 'lesson' ? `Lesson ${period}` : slot_type.toUpperCase()),
-        slot_type,
-      };
-    })
-    .sort((a, b) => a.day_of_week - b.day_of_week || a.period_index - b.period_index);
 
   const entries: ExtractedTimetableEntry[] = (parsed.entries ?? [])
     .filter((item) => String(item.subject_name ?? '').trim().length > 0)
@@ -269,6 +243,44 @@ export async function extractTimetableWithGemini(options: {
       };
     })
     .sort((a, b) => a.day_of_week - b.day_of_week || a.period_index - b.period_index);
+
+  const detectedDays = [
+    ...new Set([
+      ...(parsed.activeDays ?? []).map((d) => Number(d)).filter((d) => d >= 1 && d <= 6),
+      ...entries.map((e) => e.day_of_week),
+    ]),
+  ].sort((a, b) => a - b);
+  const daysToExpand = detectedDays.length > 0 ? detectedDays : [1, 2, 3, 4, 5];
+
+  const templateSlots = (parsed.bellTemplate ?? []).map((slot, idx) => {
+    const period = Math.min(20, Math.max(1, Number(slot.period_index) || idx + 1));
+    const slotTypeRaw = String(slot.slot_type ?? 'lesson').toLowerCase() as ExtractedSlotType;
+    const slot_type: ExtractedSlotType = allowedTypes.has(slotTypeRaw) ? slotTypeRaw : 'lesson';
+    return {
+      period_index: period,
+      start_time: normalizeTime(slot.start_time, '08:00'),
+      end_time: normalizeTime(slot.end_time, '08:40'),
+      label: normalizeTitle(
+        String(slot.label ?? ''),
+        slot_type === 'lesson' ? `Lesson ${period}` : slot_type.toUpperCase(),
+      ),
+      slot_type,
+    };
+  });
+
+  const bellSlots: ExtractedBellSlot[] = [];
+  for (const day of daysToExpand) {
+    for (const tmpl of templateSlots) {
+      bellSlots.push({
+        day_of_week: day,
+        period_index: tmpl.period_index,
+        start_time: tmpl.start_time,
+        end_time: tmpl.end_time,
+        label: tmpl.label,
+        slot_type: tmpl.slot_type,
+      });
+    }
+  }
 
   return { bellSlots, entries };
 }
