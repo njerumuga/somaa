@@ -56,6 +56,16 @@ const actionSchema = z.discriminatedUnion('action', [
     is_locked: z.boolean(),
   }),
   z.object({
+    action: z.literal('save_entry'),
+    stream_id: z.string().uuid(),
+    day_of_week: z.number().int().min(1).max(6),
+    period_index: z.number().int().min(1).max(20),
+    subject_name: z.string().trim().min(1).max(100),
+    teacher_id: z.string().uuid(),
+    room_name: z.string().trim().max(80).nullable().optional(),
+    is_locked: z.boolean().optional().default(true),
+  }),
+  z.object({
     action: z.literal('delete_entry'),
     id: z.string().uuid(),
   }),
@@ -306,6 +316,29 @@ export async function POST(request: Request) {
       .eq('id', data.id);
     if (error) {
       return NextResponse.json({ error: 'Could not update slot lock.' }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (data.action === 'save_entry') {
+    const { error } = await supabase
+      .from('timetable_entries')
+      .upsert(
+        {
+          school_id: staff.schoolId,
+          stream_id: data.stream_id,
+          day_of_week: data.day_of_week,
+          period_index: data.period_index,
+          subject_name: data.subject_name,
+          teacher_id: data.teacher_id,
+          room_name: data.room_name || null,
+          is_locked: data.is_locked,
+        },
+        { onConflict: 'school_id,stream_id,day_of_week,period_index' },
+      );
+    if (error) {
+      console.error('Manual cell save failed:', error.message);
+      return NextResponse.json({ error: 'Could not save timetable cell.' }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
   }

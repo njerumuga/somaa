@@ -7,7 +7,10 @@ import {
   FileSpreadsheet,
   LoaderCircle,
   Lock,
+  Pencil,
   Plus,
+  Upload,
+  X,
   Printer,
   RefreshCw,
   ShieldCheck,
@@ -78,6 +81,26 @@ interface UnplacedReport {
   teacher_id: string;
   missing_lessons: number;
   reason: string;
+}
+
+interface ScanBellRow {
+  day_of_week: number;
+  period_index: number;
+  start_time: string;
+  end_time: string;
+  label: string;
+  slot_type: SlotType;
+}
+
+interface ScanEntryRow {
+  grade_level: string;
+  stream_name: string;
+  day_of_week: number;
+  period_index: number;
+  subject_name: string;
+  teacher_name: string;
+  teacher_id: string;
+  room_name: string;
 }
 
 const DAYS: Array<{ value: number; label: string; short: string }> = [
@@ -156,6 +179,27 @@ export default function TimetablePage() {
 
   const [reliefDay, setReliefDay] = useState(1);
   const [reliefPeriod, setReliefPeriod] = useState(2);
+
+  const [scanFile, setScanFile] = useState<File | null>(null);
+  const [scanDefaultStreamId, setScanDefaultStreamId] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [syncingScan, setSyncingScan] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [scanModalTab, setScanModalTab] = useState<'entries' | 'bell'>('entries');
+  const [scanBellRows, setScanBellRows] = useState<ScanBellRow[]>([]);
+  const [scanEntryRows, setScanEntryRows] = useState<ScanEntryRow[]>([]);
+  const [replaceExistingBell, setReplaceExistingBell] = useState(false);
+  const [replaceExistingEntries, setReplaceExistingEntries] = useState(false);
+
+  const [editingCell, setEditingCell] = useState<{
+    id?: string;
+    stream_id: string;
+    day_of_week: number;
+    period_index: number;
+    subject_name: string;
+    teacher_id: string;
+    room_name: string;
+  } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -245,6 +289,109 @@ export default function TimetablePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function runSmartTimetableScan() {
+    if (!scanFile) {
+      setError('Choose a timetable photo, PDF, Word doc, or CSV first.');
+      return;
+    }
+    setScanning(true);
+    setError('');
+    setNotice('');
+    try {
+      const formData = new FormData();
+      formData.append('file', scanFile);
+      const chosenStream = streams.find((s) => s.id === scanDefaultStreamId);
+      if (chosenStream) {
+        formData.append('defaultGrade', chosenStream.grade_level);
+        formData.append('defaultStream', chosenStream.stream_name);
+      }
+
+      const response = await fetch('/api/dashboard/timetable/smart-scan', {
+        method: 'POST',
+        body: formData,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not scan timetable file.');
+
+      const mappedEntries: ScanEntryRow[] = (result.entries ?? []).map((item: Record<string, unknown>) => {
+        const rawTeacher = String(item.teacher_name ?? '').trim();
+        const cleanTeacher = rawTeacher.toLowerCase().replace(/^(mr|mrs|ms|miss|tr|teacher|prof|dr)\.?\s+/i, '');
+        const matchedTeacher = cleanTeacher
+          ? teachers.find((t) => t.full_name.toLowerCase().includes(cleanTeacher))
+          : undefined;
+        return {
+          grade_level: String(item.grade_level ?? 'Grade 1'),
+          stream_name: String(item.stream_name ?? 'A'),
+          day_of_week: Number(item.day_of_week ?? 1),
+          period_index: Number(item.period_index ?? 1),
+          subject_name: String(item.subject_name ?? ''),
+          teacher_name: rawTeacher,
+          teacher_id: matchedTeacher?.id ?? '',
+          room_name: String(item.room_name ?? ''),
+        };
+      });
+
+      setScanBellRows(result.bellSlots ?? []);
+      setScanEntryRows(mappedEntries);
+      setScanModalTab(mappedEntries.length > 0 ? 'entries' : 'bell');
+      setScanModalOpen(true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Smart timetable scan failed.');
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function syncScannedTimetable() {
+    setSyncingScan(true);
+    setError('');
+    try {
+      const response = await fetch('/api/dashboard/timetable/smart-scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          replaceExistingBell,
+          replaceExistingEntries,
+          bellSlots: scanBellRows,
+          entries: scanEntryRows.filter((r) => r.subject_name.trim().length > 0),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save scanned timetable.');
+
+      setScanModalOpen(false);
+      setScanFile(null);
+      setTab('grid');
+      setNotice(
+        `Synced ${result.savedBellSlots} bell slot(s) and ${result.savedEntries} class lesson(s). Click any slot on the grid or Bell tab anytime to edit.`,
+      );
+      await loadWorkspace();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not save scanned timetable.');
+    } finally {
+      setSyncingScan(false);
+    }
+  }
+
+  async function saveEditedCell(event: FormEvent) {
+    event.preventDefault();
+    if (!editingCell) return;
+    const res = await postAction(
+      {
+        action: 'save_entry',
+        stream_id: editingCell.stream_id,
+        day_of_week: editingCell.day_of_week,
+        period_index: editingCell.period_index,
+        subject_name: editingCell.subject_name,
+        teacher_id: editingCell.teacher_id || teachers[0]?.id || currentUserId,
+        room_name: editingCell.room_name || null,
+        is_locked: true,
+      },
+      'Timetable slot updated.',
+    );
+    if (res?.ok) setEditingCell(null);
   }
 
   async function generateTimetable() {
@@ -600,7 +747,26 @@ export default function TimetablePage() {
                     if (!entry) {
                       return (
                         <td key={day.value} className="px-3 py-2 text-slate-400">
-                          Assign subjects in Tab 2
+                          {interactive && canManage ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingCell({
+                                  stream_id: stream.id,
+                                  day_of_week: day.value,
+                                  period_index: period,
+                                  subject_name: '',
+                                  teacher_id: teachers[0]?.id ?? currentUserId,
+                                  room_name: '',
+                                })
+                              }
+                              className="print:hidden inline-flex items-center gap-1 rounded border border-dashed border-slate-300 px-2 py-1 text-[11px] text-slate-500 hover:border-[#065F46] hover:text-[#065F46]"
+                            >
+                              <Plus size={11} /> Add lesson
+                            </button>
+                          ) : (
+                            'Assign subjects in Tab 2'
+                          )}
                         </td>
                       );
                     }
@@ -613,20 +779,40 @@ export default function TimetablePage() {
                           <div className="flex items-start justify-between gap-1">
                             <span className="font-bold text-[#0F172A]">{entry.subject_name}</span>
                             {interactive && canManage && (
-                              <button
-                                type="button"
-                                title={entry.is_locked ? 'Unlock slot' : 'Lock slot before re-generating'}
-                                onClick={() =>
-                                  void postAction({
-                                    action: 'toggle_lock',
-                                    id: entry.id,
-                                    is_locked: !entry.is_locked,
-                                  })
-                                }
-                                className="print:hidden text-slate-500 hover:text-slate-900"
-                              >
-                                {entry.is_locked ? <Lock size={12} /> : <Unlock size={12} />}
-                              </button>
+                              <div className="print:hidden flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Edit subject, teacher, or room"
+                                  onClick={() =>
+                                    setEditingCell({
+                                      id: entry.id,
+                                      stream_id: entry.stream_id,
+                                      day_of_week: entry.day_of_week,
+                                      period_index: entry.period_index,
+                                      subject_name: entry.subject_name,
+                                      teacher_id: entry.teacher_id,
+                                      room_name: entry.room_name ?? '',
+                                    })
+                                  }
+                                  className="text-slate-500 hover:text-[#065F46]"
+                                >
+                                  <Pencil size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title={entry.is_locked ? 'Unlock slot' : 'Lock slot before re-generating'}
+                                  onClick={() =>
+                                    void postAction({
+                                      action: 'toggle_lock',
+                                      id: entry.id,
+                                      is_locked: !entry.is_locked,
+                                    })
+                                  }
+                                  className="text-slate-500 hover:text-slate-900"
+                                >
+                                  {entry.is_locked ? <Lock size={12} /> : <Unlock size={12} />}
+                                </button>
+                              </div>
                             )}
                           </div>
                           <div className="mt-0.5 text-[11px] text-slate-700">
@@ -983,6 +1169,62 @@ export default function TimetablePage() {
           </div>
         </div>
       </div>
+
+      {canManage && (
+        <section className="print:hidden mt-6 rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-[#065F46]">
+                <Sparkles size={13} /> Smart Timetable Scan (AI)
+              </span>
+              <h2 className="mt-2 text-base font-bold text-[#0F172A]">
+                Import Existing Timetable via Photo, PDF, Word, or CSV — or Enter Manually Below
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Upload a photo of your wall timetable, printed PDF, Word table, or CSV. AI extracts bell times and class lessons into an editable preview before saving, and you can still edit any slot manually anytime.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs font-semibold text-slate-700">
+                Default class (optional)
+                <select
+                  className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                  value={scanDefaultStreamId}
+                  onChange={(e) => setScanDefaultStreamId(e.target.value)}
+                >
+                  <option value="">Auto-detect from timetable</option>
+                  {streams.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.grade_level} · {s.stream_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-xs font-semibold text-slate-700">
+                Timetable photo or file
+                <input
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx,.csv,.tsv,.txt"
+                  onChange={(e) => setScanFile(e.target.files?.[0] ?? null)}
+                  className="mt-1 block max-w-[230px] rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 file:mr-2 file:rounded file:border-0 file:bg-white file:px-2 file:py-1 file:text-xs file:font-semibold file:text-slate-700"
+                />
+              </label>
+
+              <button
+                type="button"
+                disabled={!scanFile || scanning}
+                onClick={() => void runSmartTimetableScan()}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {scanning ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />}
+                {scanning ? 'Scanning timetable…' : 'Scan & preview timetable'}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {error && <p role="alert" className="print:hidden mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="print:hidden mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
@@ -1360,13 +1602,32 @@ export default function TimetablePage() {
                       <td className="px-4 py-2.5 font-medium text-slate-800">{slot.label}</td>
                       <td className="px-4 py-2.5 text-slate-600">{duty?.full_name ?? '—'}</td>
                       <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void postAction({ action: 'delete_bell_slot', id: slot.id })}
-                          className="inline-flex items-center gap-1 text-red-600 hover:underline"
-                        >
-                          <Trash2 size={13} /> Delete
-                        </button>
+                        <div className="inline-flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBellDay(slot.day_of_week);
+                              setBellPeriod(slot.period_index);
+                              setBellStart(fmtTime(slot.start_time));
+                              setBellEnd(fmtTime(slot.end_time));
+                              setBellType(slot.slot_type);
+                              setBellLabel(slot.label);
+                              setBellTeacherId(slot.teacher_id ?? '');
+                              setBellNotes(slot.notes ?? '');
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold text-[#065F46] hover:underline"
+                          >
+                            <Pencil size={13} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void postAction({ action: 'delete_bell_slot', id: slot.id })}
+                            className="inline-flex items-center gap-1 text-red-600 hover:underline"
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1736,6 +1997,495 @@ export default function TimetablePage() {
             </div>
           </div>
         </section>
+      )}
+      {/* AI Smart Timetable Review & Edit Modal */}
+      {scanModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-200 px-6 py-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-[#065F46]">
+                  <Sparkles size={12} /> AI Timetable Extraction Preview
+                </span>
+                <h2 className="mt-1.5 text-xl font-bold text-[#0F172A]">
+                  Review &amp; Edit Extracted Timetable Before Syncing
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Edit any subject, teacher, class, day, or bell time below. Missing classes/streams are created automatically when you sync.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-6 py-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScanModalTab('entries')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    scanModalTab === 'entries' ? 'bg-[#065F46] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'
+                  }`}
+                >
+                  Class Lessons ({scanEntryRows.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScanModalTab('bell')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    scanModalTab === 'bell' ? 'bg-[#065F46] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'
+                  }`}
+                >
+                  Bell &amp; Break Slots ({scanBellRows.length})
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={replaceExistingBell}
+                    onChange={(e) => setReplaceExistingBell(e.target.checked)}
+                    className="rounded border-slate-300 text-[#065F46]"
+                  />
+                  Replace existing bell slots
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={replaceExistingEntries}
+                    onChange={(e) => setReplaceExistingEntries(e.target.checked)}
+                    className="rounded border-slate-300 text-[#065F46]"
+                  />
+                  Replace existing class entries
+                </label>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto p-6">
+              {scanModalTab === 'entries' ? (
+                <div className="space-y-3">
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScanEntryRows((prev) => [
+                          ...prev,
+                          {
+                            grade_level: 'Grade 5',
+                            stream_name: 'East',
+                            day_of_week: 1,
+                            period_index: 1,
+                            subject_name: '',
+                            teacher_name: '',
+                            teacher_id: teachers[0]?.id ?? '',
+                            room_name: '',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus size={14} /> Add Lesson Row
+                    </button>
+                  </div>
+
+                  <table className="min-w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <th className="px-2 py-2">Grade / Class</th>
+                        <th className="px-2 py-2">Stream</th>
+                        <th className="px-2 py-2">Day</th>
+                        <th className="px-2 py-2">Period #</th>
+                        <th className="px-2 py-2">Subject</th>
+                        <th className="px-2 py-2">Teacher</th>
+                        <th className="px-2 py-2">Room</th>
+                        <th className="px-2 py-2"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {scanEntryRows.map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="p-1.5">
+                            <input
+                              className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.grade_level}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, grade_level: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.stream_name}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, stream_name: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <select
+                              className="rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.day_of_week}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, day_of_week: Number(e.target.value) } : r)),
+                                )
+                              }
+                            >
+                              {DAYS.map((d) => (
+                                <option key={d.value} value={d.value}>
+                                  {d.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              className="w-16 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.period_index}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, period_index: Number(e.target.value) } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-36 rounded border border-slate-300 px-2 py-1 text-xs font-medium"
+                              value={row.subject_name}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, subject_name: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <select
+                              className="w-40 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.teacher_id}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, teacher_id: e.target.value } : r)),
+                                )
+                              }
+                            >
+                              <option value="">
+                                {row.teacher_name ? `Auto-match (${row.teacher_name})` : 'Default / Unassigned'}
+                              </option>
+                              {teachers.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.full_name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+                              placeholder="Optional"
+                              value={row.room_name}
+                              onChange={(e) =>
+                                setScanEntryRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, room_name: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setScanEntryRows((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-red-600 hover:text-red-800"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScanBellRows((prev) => [
+                          ...prev,
+                          {
+                            day_of_week: 1,
+                            period_index: prev.length + 1,
+                            start_time: '08:00',
+                            end_time: '08:40',
+                            label: `Lesson ${prev.length + 1}`,
+                            slot_type: 'lesson',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus size={14} /> Add Bell Row
+                    </button>
+                  </div>
+
+                  <table className="min-w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <th className="px-2 py-2">Day</th>
+                        <th className="px-2 py-2">Period #</th>
+                        <th className="px-2 py-2">Start</th>
+                        <th className="px-2 py-2">End</th>
+                        <th className="px-2 py-2">Slot Type</th>
+                        <th className="px-2 py-2">Label</th>
+                        <th className="px-2 py-2"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {scanBellRows.map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="p-1.5">
+                            <select
+                              className="rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.day_of_week}
+                              onChange={(e) =>
+                                setScanBellRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, day_of_week: Number(e.target.value) } : r)),
+                                )
+                              }
+                            >
+                              {DAYS.map((d) => (
+                                <option key={d.value} value={d.value}>
+                                  {d.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              className="w-16 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.period_index}
+                              onChange={(e) =>
+                                setScanBellRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, period_index: Number(e.target.value) } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="time"
+                              className="rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.start_time}
+                              onChange={(e) =>
+                                setScanBellRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, start_time: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="time"
+                              className="rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.end_time}
+                              onChange={(e) =>
+                                setScanBellRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, end_time: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <select
+                              className="rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.slot_type}
+                              onChange={(e) =>
+                                setScanBellRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, slot_type: e.target.value as SlotType } : r)),
+                                )
+                              }
+                            >
+                              {Object.entries(SLOT_TYPE_META).map(([val, meta]) => (
+                                <option key={val} value={val}>
+                                  {meta.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-40 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.label}
+                              onChange={(e) =>
+                                setScanBellRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setScanBellRows((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-red-600 hover:text-red-800"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-4">
+              <p className="text-xs text-slate-600">
+                After syncing, click any lesson cell on the Timetable Grid or Edit on any Bell row to keep refining.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScanModalOpen(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={syncingScan}
+                  onClick={() => void syncScannedTimetable()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {syncingScan ? <LoaderCircle size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                  {syncingScan
+                    ? 'Saving timetable…'
+                    : `Sync ${scanBellRows.length} Bell & ${scanEntryRows.length} Lesson Slots`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Save Inline Cell Editor Modal */}
+      {editingCell && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <form
+            onSubmit={(e) => void saveEditedCell(e)}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#0F172A]">Edit Timetable Lesson Slot</h3>
+              <button
+                type="button"
+                onClick={() => setEditingCell(null)}
+                className="rounded p-1 text-slate-500 hover:bg-slate-100"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {DAYS.find((d) => d.value === editingCell.day_of_week)?.label} · Period {editingCell.period_index}
+            </p>
+
+            <div className="mt-4 space-y-4">
+              <label className="block text-xs font-semibold text-slate-700">
+                Subject / Learning Area
+                <input
+                  required
+                  maxLength={100}
+                  placeholder="e.g. Mathematics"
+                  className={fieldClass}
+                  value={editingCell.subject_name}
+                  onChange={(e) => setEditingCell({ ...editingCell, subject_name: e.target.value })}
+                />
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                Assigned Teacher
+                <select
+                  required
+                  className={fieldClass}
+                  value={editingCell.teacher_id}
+                  onChange={(e) => setEditingCell({ ...editingCell, teacher_id: e.target.value })}
+                >
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.full_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                Room / Lab (optional)
+                <input
+                  maxLength={80}
+                  placeholder="e.g. Room 4 or Science Lab"
+                  className={fieldClass}
+                  value={editingCell.room_name}
+                  onChange={(e) => setEditingCell({ ...editingCell, room_name: e.target.value })}
+                />
+              </label>
+            </div>
+
+            <div className="mt-6 flex items-center justify-between gap-2">
+              {editingCell.id ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const id = editingCell.id!;
+                    setEditingCell(null);
+                    void postAction({ action: 'delete_entry', id }, 'Cleared timetable slot.');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 size={13} /> Clear Slot
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCell(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-lg bg-[#065F46] px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );
