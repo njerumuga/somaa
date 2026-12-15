@@ -22,8 +22,9 @@ import {
   Wallet,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { StaffRole } from '@somaa/shared';
+import { canRoleAccessDashboardPath } from '../../../lib/role-routes';
 import { createBrowserSupabaseClient } from '../../../lib/supabase-browser';
 
 const navigation = [
@@ -54,6 +55,12 @@ export function DashboardSidebar({ schoolName, role }: { schoolName: string; rol
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (pathname && !canRoleAccessDashboardPath(role, pathname)) {
+      router.replace('/dashboard');
+    }
+  }, [pathname, role, router]);
+
   async function signOut() {
     setSigningOut(true);
     setError('');
@@ -83,16 +90,7 @@ export function DashboardSidebar({ schoolName, role }: { schoolName: string; rol
       </div>
 
       <nav aria-label="Dashboard" className="flex gap-1 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:overflow-visible">
-        {navigation.filter(({ roles }) => roles.length === 0 || roles.includes(role)).filter(({ href }) => {
-          if (role === 'teacher') {
-            return ['/dashboard', '/dashboard/students', '/dashboard/timetable', '/dashboard/attendance', '/dashboard/exams', '/dashboard/lesson-plans', '/dashboard/assessments'].includes(href);
-          }
-          if (role === 'bursar') {
-            return ['/dashboard', '/dashboard/admissions', '/dashboard/fees', '/dashboard/fees/suspense', '/dashboard/payroll'].includes(href);
-          }
-          if (role === 'staff') return href === '/dashboard';
-          return true;
-        }).map(({ href, label, icon: Icon }) => {
+        {navigation.filter(({ roles }) => roles.length === 0 || roles.includes(role)).filter(({ href }) => canRoleAccessDashboardPath(role, href)).map(({ href, label, icon: Icon }) => {
           const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
           return (
             <Link
