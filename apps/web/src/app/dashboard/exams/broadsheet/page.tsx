@@ -189,7 +189,15 @@ export default function BroadsheetPage() {
       row.rank = previousRank;
       previousMean = row.mean;
     });
-    return computed;
+    return [...computed].sort((left, right) => {
+      if (left.rank === null && right.rank === null) {
+        return left.admission_number.localeCompare(right.admission_number);
+      }
+      if (left.rank === null) return 1;
+      if (right.rank === null) return -1;
+      if (left.rank !== right.rank) return left.rank - right.rank;
+      return left.admission_number.localeCompare(right.admission_number);
+    });
   }, [assessments, learners, subjects]);
 
   const summary = useMemo(() => {
