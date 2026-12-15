@@ -5,6 +5,8 @@ import { getStaffContext } from '../../lib/staff-auth';
 import { DashboardSidebar } from './_components/sidebar';
 import { SubscriptionAccess } from './_components/subscription-access';
 
+export const dynamic = 'force-dynamic';
+
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const staff = await getStaffContext([
     'admin',

@@ -89,7 +89,7 @@ export async function PATCH(request: Request) {
   const supabase = createSupabaseAdminClient();
   const { data: school, error: schoolError } = await supabase
     .from('schools')
-    .select('id, subscription_status, trial_ends_at')
+    .select('id, created_at, subscription_status, trial_ends_at')
     .eq('id', staff.schoolId)
     .maybeSingle();
 
@@ -109,9 +109,19 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const createdMs = school.created_at ? Date.parse(school.created_at) : Date.now();
+  const fullThirtyDayTrialEnd = new Date(
+    (Number.isFinite(createdMs) ? createdMs : Date.now()) + 30 * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const currentTrialEndMs = school.trial_ends_at ? Date.parse(school.trial_ends_at) : 0;
+  const nextTrialEndsAt =
+    Number.isFinite(currentTrialEndMs) && currentTrialEndMs > Date.parse(fullThirtyDayTrialEnd)
+      ? school.trial_ends_at
+      : fullThirtyDayTrialEnd;
+
   const { error: updateError } = await supabase
     .from('schools')
-    .update({ subscription_tier: parsed.data.tier })
+    .update({ subscription_tier: parsed.data.tier, trial_ends_at: nextTrialEndsAt })
     .eq('id', staff.schoolId);
 
   if (updateError) {

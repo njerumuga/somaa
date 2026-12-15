@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   canAccessFeature,
   getEffectiveSubscriptionStatus,
@@ -120,6 +121,7 @@ function formatDate(value: string) {
 }
 
 export default function BillingPage() {
+  const router = useRouter();
   const [data, setData] = useState<BillingData | null>(null);
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier | null>(null);
   const [customSeats, setCustomSeats] = useState<string>('');
@@ -178,8 +180,9 @@ export default function BillingPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not switch trial plan.');
       setSelectedTier(tier);
-      setNotice(`Your 1-month free trial is now on the ${tier.toUpperCase()} plan.`);
+      setNotice(`Your 1-month free trial is now on the ${tier.toUpperCase()} plan — all ${tier} modules are unlocked.`);
       await loadData();
+      router.refresh();
     } catch (switchError: unknown) {
       setError(switchError instanceof Error ? switchError.message : 'Could not switch trial plan.');
     } finally {
