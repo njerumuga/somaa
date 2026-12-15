@@ -73,9 +73,20 @@ export async function POST(request: Request) {
     );
   }
 
-  // Inherit grade-level subject loads for any stream that has no custom loads assigned yet
+  // Inherit grade-level subject loads for streams without custom loads, balancing across available teachers
   const effectiveLoads = [...loadsResult.data];
   const streamsWithLoads = new Set(loadsResult.data.map((l) => l.stream_id));
+  const assignedLessonsPerTeacher = new Map<string, number>();
+
+  for (const t of teachersResult.data) {
+    assignedLessonsPerTeacher.set(t.id, 0);
+  }
+  for (const l of loadsResult.data) {
+    assignedLessonsPerTeacher.set(
+      l.teacher_id,
+      (assignedLessonsPerTeacher.get(l.teacher_id) ?? 0) + l.lessons_per_week,
+    );
+  }
 
   for (const stream of streamsResult.data) {
     if (streamsWithLoads.has(stream.id)) continue;
@@ -88,11 +99,34 @@ export async function POST(request: Request) {
 
     if (templateStream) {
       const templateLoads = loadsResult.data.filter((l) => l.stream_id === templateStream.id);
+      const usedTeachersInStream = new Set<string>();
+
       for (const tl of templateLoads) {
+        let chosenTeacherId = tl.teacher_id;
+
+        if (teachersResult.data.length > 0) {
+          // Pick the least-loaded teacher in the school (preferring one not yet overloaded in this stream)
+          const sortedStaff = [...teachersResult.data].sort((a, b) => {
+            const penaltyA = usedTeachersInStream.has(a.id) ? 10 : 0;
+            const penaltyB = usedTeachersInStream.has(b.id) ? 10 : 0;
+            const loadA = (assignedLessonsPerTeacher.get(a.id) ?? 0) + penaltyA;
+            const loadB = (assignedLessonsPerTeacher.get(b.id) ?? 0) + penaltyB;
+            return loadA - loadB;
+          });
+          chosenTeacherId = sortedStaff[0].id;
+        }
+
+        usedTeachersInStream.add(chosenTeacherId);
+        assignedLessonsPerTeacher.set(
+          chosenTeacherId,
+          (assignedLessonsPerTeacher.get(chosenTeacherId) ?? 0) + tl.lessons_per_week,
+        );
+
         effectiveLoads.push({
           ...tl,
           id: `inherited-${stream.id}-${tl.id}`,
           stream_id: stream.id,
+          teacher_id: chosenTeacherId,
         });
       }
     }
