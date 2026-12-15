@@ -103,6 +103,19 @@ interface ScanEntryRow {
   room_name: string;
 }
 
+interface ScanLoadRow {
+  grade_level: string;
+  stream_name: string;
+  subject_name: string;
+  teacher_name: string;
+  teacher_id: string;
+  lessons_per_week: number;
+  double_lessons: number;
+  preferred_room: string;
+  availability_window: AvailabilityWindow;
+  unavailable_days: number[];
+}
+
 const DAYS: Array<{ value: number; label: string; short: string }> = [
   { value: 1, label: 'Monday', short: 'Mon' },
   { value: 2, label: 'Tuesday', short: 'Tue' },
@@ -185,10 +198,12 @@ export default function TimetablePage() {
   const [scanning, setScanning] = useState(false);
   const [syncingScan, setSyncingScan] = useState(false);
   const [scanModalOpen, setScanModalOpen] = useState(false);
-  const [scanModalTab, setScanModalTab] = useState<'entries' | 'bell'>('entries');
+  const [scanModalTab, setScanModalTab] = useState<'loads' | 'entries' | 'bell'>('loads');
   const [scanBellRows, setScanBellRows] = useState<ScanBellRow[]>([]);
+  const [scanLoadRows, setScanLoadRows] = useState<ScanLoadRow[]>([]);
   const [scanEntryRows, setScanEntryRows] = useState<ScanEntryRow[]>([]);
   const [replaceExistingBell, setReplaceExistingBell] = useState(false);
+  const [replaceExistingLoads, setReplaceExistingLoads] = useState(false);
   const [replaceExistingEntries, setReplaceExistingEntries] = useState(false);
 
   const [editingCell, setEditingCell] = useState<{
@@ -333,9 +348,32 @@ export default function TimetablePage() {
         };
       });
 
+      const mappedLoads: ScanLoadRow[] = (result.subjectLoads ?? []).map((item: Record<string, unknown>) => {
+        const rawTeacher = String(item.teacher_name ?? '').trim();
+        const cleanTeacher = rawTeacher.toLowerCase().replace(/^(mr|mrs|ms|miss|tr|teacher|prof|dr)\.?\s+/i, '');
+        const matchedTeacher = cleanTeacher
+          ? teachers.find((t) => t.full_name.toLowerCase().includes(cleanTeacher))
+          : undefined;
+        return {
+          grade_level: String(item.grade_level ?? 'Grade 1'),
+          stream_name: String(item.stream_name ?? 'A'),
+          subject_name: String(item.subject_name ?? ''),
+          teacher_name: rawTeacher,
+          teacher_id: matchedTeacher?.id ?? '',
+          lessons_per_week: Number(item.lessons_per_week ?? 5),
+          double_lessons: Number(item.double_lessons ?? 0),
+          preferred_room: String(item.preferred_room ?? ''),
+          availability_window: (item.availability_window as AvailabilityWindow) || 'any',
+          unavailable_days: Array.isArray(item.unavailable_days) ? (item.unavailable_days as number[]) : [],
+        };
+      });
+
       setScanBellRows(result.bellSlots ?? []);
+      setScanLoadRows(mappedLoads);
       setScanEntryRows(mappedEntries);
-      setScanModalTab(mappedEntries.length > 0 ? 'entries' : 'bell');
+      setScanModalTab(
+        mappedEntries.length > 0 ? 'entries' : mappedLoads.length > 0 ? 'loads' : 'bell',
+      );
       setScanModalOpen(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Smart timetable scan failed.');
@@ -353,8 +391,10 @@ export default function TimetablePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           replaceExistingBell,
+          replaceExistingLoads,
           replaceExistingEntries,
           bellSlots: scanBellRows,
+          subjectLoads: scanLoadRows.filter((r) => r.subject_name.trim().length > 0),
           entries: scanEntryRows.filter((r) => r.subject_name.trim().length > 0),
         }),
       });
@@ -363,9 +403,9 @@ export default function TimetablePage() {
 
       setScanModalOpen(false);
       setScanFile(null);
-      setTab('grid');
+      setTab(result.savedEntries > 0 ? 'grid' : result.savedLoads > 0 ? 'loads' : 'bell');
       setNotice(
-        `Synced ${result.savedBellSlots} bell slot(s) and ${result.savedEntries} class lesson(s). Click any slot on the grid or Bell tab anytime to edit.`,
+        `Synced ${result.savedBellSlots} bell slot(s), ${result.savedLoads ?? 0} subject allocation(s), and ${result.savedEntries} grid lesson(s). You can edit any row or click Auto-Generate Timetable anytime.`,
       );
       await loadWorkspace();
     } catch (err: unknown) {
@@ -1181,7 +1221,7 @@ export default function TimetablePage() {
                 Import Existing Timetable via Photo, PDF, Word, or CSV — or Enter Manually Below
               </h2>
               <p className="mt-1 text-xs text-slate-600">
-                Upload a photo of your wall timetable, printed PDF, Word table, or CSV. AI extracts bell times and class lessons into an editable preview before saving, and you can still edit any slot manually anytime.
+                Upload a photo, PDF, Word doc, or CSV of your bell schedule, teacher subject workload sheet, or existing timetable grid. AI extracts everything into an editable preview before saving—ready for instant viewing or 1-click Auto-Generate.
               </p>
             </div>
 
@@ -2024,7 +2064,16 @@ export default function TimetablePage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-6 py-3">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScanModalTab('loads')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    scanModalTab === 'loads' ? 'bg-[#065F46] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'
+                  }`}
+                >
+                  Subject Allocations ({scanLoadRows.length})
+                </button>
                 <button
                   type="button"
                   onClick={() => setScanModalTab('entries')}
@@ -2032,7 +2081,7 @@ export default function TimetablePage() {
                     scanModalTab === 'entries' ? 'bg-[#065F46] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'
                   }`}
                 >
-                  Class Lessons ({scanEntryRows.length})
+                  Grid Lessons ({scanEntryRows.length})
                 </button>
                 <button
                   type="button"
@@ -2053,7 +2102,16 @@ export default function TimetablePage() {
                     onChange={(e) => setReplaceExistingBell(e.target.checked)}
                     className="rounded border-slate-300 text-[#065F46]"
                   />
-                  Replace existing bell slots
+                  Replace bell slots
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={replaceExistingLoads}
+                    onChange={(e) => setReplaceExistingLoads(e.target.checked)}
+                    className="rounded border-slate-300 text-[#065F46]"
+                  />
+                  Replace allocations
                 </label>
                 <label className="inline-flex items-center gap-1.5">
                   <input
@@ -2062,13 +2120,185 @@ export default function TimetablePage() {
                     onChange={(e) => setReplaceExistingEntries(e.target.checked)}
                     className="rounded border-slate-300 text-[#065F46]"
                   />
-                  Replace existing class entries
+                  Replace grid entries
                 </label>
               </div>
             </div>
 
             <div className="flex-1 overflow-auto p-6">
-              {scanModalTab === 'entries' ? (
+              {scanModalTab === 'loads' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-slate-600">
+                      These subject loads populate <strong>Tab 2 (Teachers, Subjects &amp; Availability)</strong> so you can run <strong>Auto-Generate Timetable</strong> anytime.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScanLoadRows((prev) => [
+                          ...prev,
+                          {
+                            grade_level: 'Grade 5',
+                            stream_name: 'East',
+                            subject_name: '',
+                            teacher_name: '',
+                            teacher_id: teachers[0]?.id ?? '',
+                            lessons_per_week: 5,
+                            double_lessons: 0,
+                            preferred_room: '',
+                            availability_window: 'any',
+                            unavailable_days: [],
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus size={14} /> Add Subject Load
+                    </button>
+                  </div>
+
+                  <table className="min-w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <th className="px-2 py-2">Grade</th>
+                        <th className="px-2 py-2">Stream</th>
+                        <th className="px-2 py-2">Subject</th>
+                        <th className="px-2 py-2">Teacher</th>
+                        <th className="px-2 py-2">Lessons/Wk</th>
+                        <th className="px-2 py-2">Doubles</th>
+                        <th className="px-2 py-2">Availability</th>
+                        <th className="px-2 py-2">Room</th>
+                        <th className="px-2 py-2"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {scanLoadRows.map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="p-1.5">
+                            <input
+                              className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.grade_level}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, grade_level: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.stream_name}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, stream_name: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-36 rounded border border-slate-300 px-2 py-1 text-xs font-medium"
+                              value={row.subject_name}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, subject_name: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <select
+                              className="w-40 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.teacher_id}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, teacher_id: e.target.value } : r)),
+                                )
+                              }
+                            >
+                              <option value="">
+                                {row.teacher_name ? `Auto-match (${row.teacher_name})` : 'Default / Unassigned'}
+                              </option>
+                              {teachers.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.full_name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              className="w-16 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.lessons_per_week}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, lessons_per_week: Number(e.target.value) } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={5}
+                              className="w-14 rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.double_lessons}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, double_lessons: Number(e.target.value) } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <select
+                              className="rounded border border-slate-300 px-2 py-1 text-xs"
+                              value={row.availability_window}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, availability_window: e.target.value as AvailabilityWindow } : r,
+                                  ),
+                                )
+                              }
+                            >
+                              <option value="any">Full Day</option>
+                              <option value="morning_only">Morning Only</option>
+                              <option value="afternoon_only">Afternoon Only</option>
+                            </select>
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+                              placeholder="Optional"
+                              value={row.preferred_room}
+                              onChange={(e) =>
+                                setScanLoadRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, preferred_room: e.target.value } : r)),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setScanLoadRows((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-red-600 hover:text-red-800"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : scanModalTab === 'entries' ? (
                 <div className="space-y-3">
                   <div className="flex justify-end">
                     <button
@@ -2380,7 +2610,7 @@ export default function TimetablePage() {
                   {syncingScan ? <LoaderCircle size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
                   {syncingScan
                     ? 'Saving timetable…'
-                    : `Sync ${scanBellRows.length} Bell & ${scanEntryRows.length} Lesson Slots`}
+                    : `Sync ${scanBellRows.length} Bell, ${scanLoadRows.length} Allocations & ${scanEntryRows.length} Lessons`}
                 </button>
               </div>
             </div>

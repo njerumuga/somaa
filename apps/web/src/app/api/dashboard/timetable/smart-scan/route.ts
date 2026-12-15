@@ -4,8 +4,11 @@ import { createSupabaseAdminClient } from '../../../../../lib/supabase-admin';
 import { getStaffContext } from '../../../../../lib/staff-auth';
 import { extractTimetableWithGemini } from '../../../../../lib/smart-timetable-extract';
 
+export const maxDuration = 60;
+
 const syncSchema = z.object({
   replaceExistingBell: z.boolean().optional().default(false),
+  replaceExistingLoads: z.boolean().optional().default(false),
   replaceExistingEntries: z.boolean().optional().default(false),
   bellSlots: z
     .array(
@@ -19,6 +22,24 @@ const syncSchema = z.object({
       }),
     )
     .max(200),
+  subjectLoads: z
+    .array(
+      z.object({
+        grade_level: z.string().trim().min(1).max(60),
+        stream_name: z.string().trim().min(1).max(60),
+        subject_name: z.string().trim().min(1).max(100),
+        teacher_id: z.string().uuid().nullable().optional(),
+        teacher_name: z.string().trim().max(120).optional().default(''),
+        lessons_per_week: z.number().int().min(1).max(20),
+        double_lessons: z.number().int().min(0).max(5).optional().default(0),
+        preferred_room: z.string().trim().max(80).optional().default(''),
+        availability_window: z.enum(['any', 'morning_only', 'afternoon_only']).optional().default('any'),
+        unavailable_days: z.array(z.number().int().min(1).max(6)).optional().default([]),
+      }),
+    )
+    .max(1000)
+    .optional()
+    .default([]),
   entries: z
     .array(
       z.object({
@@ -43,8 +64,6 @@ function toTitleCase(raw: string): string {
     .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''))
     .join(' ');
 }
-
-export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const staff = await getStaffContext(['admin', 'principal']);
@@ -71,9 +90,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const { bellSlots, entries, replaceExistingBell, replaceExistingEntries } = parsed.data;
-    if (bellSlots.length === 0 && entries.length === 0) {
-      return NextResponse.json({ error: 'Add at least one bell slot or timetable lesson to sync.' }, { status: 400 });
+    const {
+      bellSlots,
+      subjectLoads,
+      entries,
+      replaceExistingBell,
+      replaceExistingLoads,
+      replaceExistingEntries,
+    } = parsed.data;
+
+    if (bellSlots.length === 0 && subjectLoads.length === 0 && entries.length === 0) {
+      return NextResponse.json(
+        { error: 'Add at least one bell slot, subject allocation, or timetable lesson to sync.' },
+        { status: 400 },
+      );
     }
 
     const supabase = createSupabaseAdminClient();
@@ -107,9 +137,11 @@ export async function POST(request: Request) {
       }
     }
 
-    // 2. Sync Timetable Entries (auto-creating missing streams and matching teachers)
+    // Load streams and teachers once if subjectLoads or entries are present
+    let savedLoads = 0;
     let savedEntries = 0;
-    if (entries.length > 0) {
+
+    if (subjectLoads.length > 0 || entries.length > 0) {
       const [{ data: existingStreams }, { data: staffRows }] = await Promise.all([
         supabase.from('streams').select('id, grade_level, stream_name').eq('school_id', staff.schoolId),
         supabase
@@ -125,9 +157,9 @@ export async function POST(request: Request) {
       }
 
       const missingStreams = new Map<string, { school_id: string; grade_level: string; stream_name: string }>();
-      for (const e of entries) {
-        const g = e.grade_level.trim();
-        const st = toTitleCase(e.stream_name);
+      for (const item of [...subjectLoads, ...entries]) {
+        const g = item.grade_level.trim();
+        const st = toTitleCase(item.stream_name);
         const key = `${g.toLowerCase()}::${st.toLowerCase()}`;
         if (!streamByKey.has(key) && !missingStreams.has(key)) {
           missingStreams.set(key, { school_id: staff.schoolId, grade_level: g, stream_name: st });
@@ -167,58 +199,115 @@ export async function POST(request: Request) {
         return fallbackTeacherId;
       }
 
-      if (replaceExistingEntries) {
-        await supabase.from('timetable_entries').delete().eq('school_id', staff.schoolId);
+      // 2. Sync Subject Loads (Tab 2 allocations for Auto-Generate)
+      if (subjectLoads.length > 0) {
+        if (replaceExistingLoads) {
+          await supabase.from('timetable_subject_loads').delete().eq('school_id', staff.schoolId);
+        }
+
+        const dedupLoads = new Map<
+          string,
+          {
+            school_id: string;
+            stream_id: string;
+            subject_name: string;
+            teacher_id: string;
+            lessons_per_week: number;
+            double_lessons: number;
+            preferred_room: string | null;
+            availability_window: 'any' | 'morning_only' | 'afternoon_only';
+            unavailable_days: number[];
+          }
+        >();
+
+        for (const l of subjectLoads) {
+          const g = l.grade_level.trim();
+          const st = toTitleCase(l.stream_name);
+          const streamId = streamByKey.get(`${g.toLowerCase()}::${st.toLowerCase()}`);
+          if (!streamId) continue;
+
+          dedupLoads.set(`${streamId}:${l.subject_name.trim().toLowerCase()}`, {
+            school_id: staff.schoolId,
+            stream_id: streamId,
+            subject_name: l.subject_name.trim(),
+            teacher_id: resolveTeacherId(l.teacher_id, l.teacher_name),
+            lessons_per_week: l.lessons_per_week,
+            double_lessons: l.double_lessons,
+            preferred_room: l.preferred_room.trim() || null,
+            availability_window: l.availability_window,
+            unavailable_days: l.unavailable_days,
+          });
+        }
+
+        const loadRows = Array.from(dedupLoads.values());
+        if (loadRows.length > 0) {
+          const { error: loadErr } = await supabase
+            .from('timetable_subject_loads')
+            .upsert(loadRows, { onConflict: 'school_id,stream_id,subject_name' });
+          if (loadErr) {
+            console.error('Smart timetable subject loads upsert failed:', loadErr.message);
+            return NextResponse.json({ error: 'Could not save extracted subject allocations.' }, { status: 500 });
+          }
+          savedLoads = loadRows.length;
+        }
       }
 
-      const dedupEntries = new Map<
-        string,
-        {
-          school_id: string;
-          day_of_week: number;
-          period_index: number;
-          stream_id: string;
-          subject_name: string;
-          teacher_id: string;
-          room_name: string | null;
-          is_locked: boolean;
+      // 3. Sync Timetable Grid Entries
+      if (entries.length > 0) {
+        if (replaceExistingEntries) {
+          await supabase.from('timetable_entries').delete().eq('school_id', staff.schoolId);
         }
-      >();
 
-      for (const e of entries) {
-        const g = e.grade_level.trim();
-        const st = toTitleCase(e.stream_name);
-        const streamId = streamByKey.get(`${g.toLowerCase()}::${st.toLowerCase()}`);
-        if (!streamId) continue;
+        const dedupEntries = new Map<
+          string,
+          {
+            school_id: string;
+            day_of_week: number;
+            period_index: number;
+            stream_id: string;
+            subject_name: string;
+            teacher_id: string;
+            room_name: string | null;
+            is_locked: boolean;
+          }
+        >();
 
-        dedupEntries.set(`${streamId}:${e.day_of_week}:${e.period_index}`, {
-          school_id: staff.schoolId,
-          day_of_week: e.day_of_week,
-          period_index: e.period_index,
-          stream_id: streamId,
-          subject_name: e.subject_name.trim(),
-          teacher_id: resolveTeacherId(e.teacher_id, e.teacher_name),
-          room_name: e.room_name.trim() || null,
-          is_locked: false,
-        });
-      }
+        for (const e of entries) {
+          const g = e.grade_level.trim();
+          const st = toTitleCase(e.stream_name);
+          const streamId = streamByKey.get(`${g.toLowerCase()}::${st.toLowerCase()}`);
+          if (!streamId) continue;
 
-      const entryRows = Array.from(dedupEntries.values());
-      if (entryRows.length > 0) {
-        const { error: entryErr } = await supabase
-          .from('timetable_entries')
-          .upsert(entryRows, { onConflict: 'school_id,stream_id,day_of_week,period_index' });
-        if (entryErr) {
-          console.error('Smart timetable entries upsert failed:', entryErr.message);
-          return NextResponse.json({ error: 'Could not save extracted timetable entries.' }, { status: 500 });
+          dedupEntries.set(`${streamId}:${e.day_of_week}:${e.period_index}`, {
+            school_id: staff.schoolId,
+            day_of_week: e.day_of_week,
+            period_index: e.period_index,
+            stream_id: streamId,
+            subject_name: e.subject_name.trim(),
+            teacher_id: resolveTeacherId(e.teacher_id, e.teacher_name),
+            room_name: e.room_name.trim() || null,
+            is_locked: false,
+          });
         }
-        savedEntries = entryRows.length;
+
+        const entryRows = Array.from(dedupEntries.values());
+        if (entryRows.length > 0) {
+          const { error: entryErr } = await supabase
+            .from('timetable_entries')
+            .upsert(entryRows, { onConflict: 'school_id,stream_id,day_of_week,period_index' });
+          if (entryErr) {
+            console.error('Smart timetable entries upsert failed:', entryErr.message);
+            return NextResponse.json({ error: 'Could not save extracted timetable entries.' }, { status: 500 });
+          }
+          savedEntries = entryRows.length;
+        }
       }
     }
 
     return NextResponse.json({
       ok: true,
       savedBellSlots: bellSlots.length,
+      savedLoads,
       savedEntries,
     });
   }
@@ -252,9 +341,13 @@ export async function POST(request: Request) {
       defaultStream: defaultStream || undefined,
     });
 
-    if (extracted.bellSlots.length === 0 && extracted.entries.length === 0) {
+    if (
+      extracted.bellSlots.length === 0 &&
+      extracted.subjectLoads.length === 0 &&
+      extracted.entries.length === 0
+    ) {
       return NextResponse.json(
-        { error: 'No timetable periods or lessons were detected. Try a clearer photo or file.' },
+        { error: 'No bell times, subject allocations, or timetable lessons were detected. Try a clearer photo or file.' },
         { status: 422 },
       );
     }
