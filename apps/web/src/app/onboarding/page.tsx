@@ -27,11 +27,20 @@ function toSlug(value: string) {
     .replace(/-$/, '');
 }
 
+function normalizeKenyanPhone(raw: string): string {
+  const digits = raw.replace(/[\s()-]/g, '');
+  if (/^\+254[17]\d{8}$/.test(digits)) return digits;
+  if (/^254[17]\d{8}$/.test(digits)) return `+${digits}`;
+  if (/^0[17]\d{8}$/.test(digits)) return `+254${digits.slice(1)}`;
+  return digits;
+}
+
 export default function OnboardingPage() {
   const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'somaa.sokohubonline.co.ke';
   const [form, setForm] = useState(initialForm);
   const [slugEdited, setSlugEdited] = useState(false);
   const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [complete, setComplete] = useState(false);
@@ -74,7 +83,7 @@ export default function OnboardingPage() {
       const response = await fetch('/api/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, phone: normalizeKenyanPhone(form.phone) }),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -218,12 +227,16 @@ export default function OnboardingPage() {
                       className={inputClass}
                       type="tel"
                       autoComplete="tel"
-                      placeholder="+254712345678"
-                      pattern="\+254[17][0-9]{8}"
+                      placeholder="0712345678 or +254712345678"
+                      pattern="(?:\+254|254|0)[17][0-9]{8}"
+                      title="Enter a valid Kenyan phone number starting with 07, 01, 254, or +254"
                       required
                       value={form.phone}
-                      onChange={(event) => updateField('phone', event.target.value)}
+                      onChange={(event) => updateField('phone', event.target.value.replace(/[^0-9+\s-]/g, ''))}
                     />
+                    <span className="mt-1 block text-xs font-normal text-slate-500">
+                      Starts with 07, 01, or +254.
+                    </span>
                   </label>
                 </div>
 
@@ -239,22 +252,35 @@ export default function OnboardingPage() {
                   />
                 </label>
 
-                <label className="block text-sm font-medium text-slate-700">
-                  Password
-                  <input
-                    className={inputClass}
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    maxLength={128}
-                    required
-                    value={form.password}
-                    onChange={(event) => updateField('password', event.target.value)}
-                  />
+                <div>
+                  <label htmlFor="admin-password" className="block text-sm font-medium text-slate-700">
+                    Password
+                  </label>
+                  <div className="relative mt-2">
+                    <input
+                      id="admin-password"
+                      className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-16 text-sm text-slate-900 outline-none transition focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      minLength={12}
+                      maxLength={128}
+                      required
+                      value={form.password}
+                      onChange={(event) => updateField('password', event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-xs font-semibold text-[#065F46] hover:text-emerald-800"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
                   <span className="mt-1 block text-xs font-normal text-slate-500">
-                    Use at least 12 characters.
+                    Use at least 12 characters. Click Show to verify your password.
                   </span>
-                </label>
+                </div>
 
                 {error && (
                   <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">

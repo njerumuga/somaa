@@ -145,7 +145,7 @@ export function normalizeKenyanPhone(phone: string): string | null {
   }
 
   const normalized = `+254${digits}`;
-  return /^\+254[17]\d{8}$/.test(normalized) ? normalized : null;
+  return /^(?:\+254|254|0)[17]\d{8}$/.test(normalized) ? normalized : null;
 }
 
 export function subjectCodeFromName(subjectName: string): string {
@@ -172,7 +172,7 @@ export const learnerImportRowSchema = z
       .trim()
       .optional()
       .default('')
-      .refine((phone) => phone === '' || /^\+254[17]\d{8}$/.test(phone), {
+      .refine((phone) => phone === '' || /^(?:\+254|254|0)[17]\d{8}$/.test(phone), {
         message: 'Enter a Kenyan phone number in +254 format.',
       }),
   })

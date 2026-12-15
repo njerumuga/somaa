@@ -1,3 +1,11 @@
+function normalizeKenyanPhone(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/[\s()-]/g, '');
+  if (/^\+254[17]\d{8}$/.test(digits)) return digits;
+  if (/^254[17]\d{8}$/.test(digits)) return `+${digits}`;
+  if (/^0[17]\d{8}$/.test(digits)) return `+254${digits.slice(1)}`;
+  return digits;
+}
+
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { isValidSchoolSlug } from '@somaa/shared';
@@ -77,7 +85,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   let payload: unknown;
   try {
-    payload = await request.json();
+    payload = await request.json().then((b: Record<string, unknown>) => (b && typeof b === 'object' ? { ...b, phone: normalizeKenyanPhone(b.phone) } : b));
   } catch {
     return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
   }
