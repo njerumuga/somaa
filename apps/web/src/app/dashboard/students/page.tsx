@@ -216,6 +216,33 @@ export default function StudentsPage() {
     }
   }
 
+  async function removeLearner(learner: { id: string; first_name: string; last_name: string; admission_number: string }, mode: 'withdraw' | 'delete') {
+    const label = `${learner.first_name} ${learner.last_name} (${learner.admission_number})`;
+    const promptMsg =
+      mode === 'delete'
+        ? `Permanently delete ${label}? This only works if the learner has no fee invoices or exam scores.`
+        : `Mark ${label} as Withdrawn / Transferred? Their fee ledger and academic records will be preserved.`;
+    if (!window.confirm(promptMsg)) return;
+
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/dashboard/students?id=${encodeURIComponent(learner.id)}&mode=${mode}`, {
+        method: 'DELETE',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not update learner.');
+      setNotice(
+        mode === 'delete'
+          ? `${label} was permanently deleted.`
+          : `${label} was marked as withdrawn.`,
+      );
+      await loadData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not update learner.');
+    }
+  }
+
   async function downloadClassList(stream: SchoolStream) {
     setDownloadingRosterId(stream.id);
     setError('');
@@ -658,6 +685,7 @@ export default function StudentsPage() {
                   <th scope="col" className="px-5 py-3">Gender</th>
                   <th scope="col" className="px-5 py-3">Boarding</th>
                   <th scope="col" className="px-5 py-3">Status</th>
+                  {canManage && <th scope="col" className="px-5 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -673,10 +701,32 @@ export default function StudentsPage() {
                     <td className="px-5 py-3 text-slate-600">{learner.gender ?? '—'}</td>
                     <td className="px-5 py-3 capitalize text-slate-600">{learner.boarding_status}</td>
                     <td className="px-5 py-3">
-                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium capitalize text-emerald-800">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${learner.status === 'active' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
                         {learner.status}
                       </span>
                     </td>
+                    {canManage && (
+                      <td className="whitespace-nowrap px-5 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {learner.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => void removeLearner(learner, 'withdraw')}
+                              className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              Withdraw
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void removeLearner(learner, 'delete')}
+                            className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 size={12} /> Remove
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -324,3 +324,61 @@ export async function PATCH(request: Request) {
 
   return NextResponse.json({ stream: data });
 }
+
+
+export async function DELETE(request: Request) {
+  const staff = await getStaffContext(['admin', 'principal']);
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  const url = new URL(request.url);
+  const id = url.searchParams.get('id') ?? '';
+  const mode = url.searchParams.get('mode') ?? 'withdraw';
+
+  if (!id || !z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: 'Valid learner ID is required.' }, { status: 400 });
+  }
+
+  const supabase = createSupabaseAdminClient();
+  const { data: learner, error: lookupError } = await supabase
+    .from('learners')
+    .select('id, first_name, last_name, admission_number')
+    .eq('school_id', staff.schoolId)
+    .eq('id', id)
+    .maybeSingle();
+
+  if (lookupError) {
+    return NextResponse.json({ error: 'Could not look up this learner.' }, { status: 500 });
+  }
+  if (!learner) {
+    return NextResponse.json({ error: 'Learner not found.' }, { status: 404 });
+  }
+
+  if (mode === 'delete') {
+    const { error: deleteError } = await supabase
+      .from('learners')
+      .delete()
+      .eq('school_id', staff.schoolId)
+      .eq('id', id);
+
+    if (deleteError) {
+      return NextResponse.json(
+        { error: 'Cannot permanently delete this learner because they have fee invoices, exam marks, or attendance records. Mark them as Withdrawn/Transferred instead.' },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ removed: true, mode: 'delete' });
+  }
+
+  const { error: updateError } = await supabase
+    .from('learners')
+    .update({ status: 'withdrawn' })
+    .eq('school_id', staff.schoolId)
+    .eq('id', id);
+
+  if (updateError) {
+    return NextResponse.json({ error: 'Could not mark this learner as withdrawn.' }, { status: 500 });
+  }
+  return NextResponse.json({ removed: true, mode: 'withdraw' });
+}

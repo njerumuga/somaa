@@ -125,7 +125,9 @@ export default function FeesPage() {
   const [stkInvoice, setStkInvoice] = useState<Invoice | null>(null);
   const [stkPhone, setStkPhone] = useState('');
   const [receiptAmount, setReceiptAmount] = useState('');
-  const [receiptMethod, setReceiptMethod] = useState<'cash' | 'bank' | 'mpesa_c2b'>('cash');
+  const [receiptMethod, setReceiptMethod] = useState<'cash' | 'bank' | 'mpesa_c2b' | 'in_kind_food'>('cash');
+  const [foodItem, setFoodItem] = useState('');
+  const [foodQuantity, setFoodQuantity] = useState('');
   const [receiptReference, setReceiptReference] = useState('');
   const [payerName, setPayerName] = useState('');
   const [voidingPayment, setVoidingPayment] = useState<Payment | null>(null);
@@ -323,6 +325,8 @@ export default function FeesPage() {
     setReceiptMethod('cash');
     setReceiptReference('');
     setPayerName('');
+    setFoodItem('');
+    setFoodQuantity('');
     setError('');
   }
 
@@ -342,6 +346,8 @@ export default function FeesPage() {
           method: receiptMethod,
           reference: receiptReference.trim(),
           payerName: payerName.trim(),
+          foodItem: foodItem.trim(),
+          foodQuantity: foodQuantity.trim(),
         }),
       });
       const result = await response.json();
@@ -1138,15 +1144,28 @@ export default function FeesPage() {
               </label>
               <label className="block text-sm font-medium text-slate-700">
                 Payment method
-                <select className={fieldClass} value={receiptMethod} onChange={(event) => setReceiptMethod(event.target.value as 'cash' | 'bank' | 'mpesa_c2b')}>
+                <select className={fieldClass} value={receiptMethod} onChange={(event) => setReceiptMethod(event.target.value as 'cash' | 'bank' | 'mpesa_c2b' | 'in_kind_food')}>
                   <option value="cash">Cash</option>
                   <option value="bank">Bank</option>
                   <option value="mpesa_c2b">M-Pesa</option>
+                  <option value="in_kind_food">In-Kind Food / Produce (Beans, Maize, etc.)</option>
                 </select>
               </label>
+              {receiptMethod === 'in_kind_food' && (
+                <div className="grid gap-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-2">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Food / produce item
+                    <input className={fieldClass} maxLength={80} required placeholder="e.g. Beans, Maize, Sugar, Firewood" value={foodItem} onChange={(event) => setFoodItem(event.target.value)} />
+                  </label>
+                  <label className="block text-sm font-medium text-slate-700">
+                    Quantity &amp; unit
+                    <input className={fieldClass} maxLength={60} placeholder="e.g. 1 Bag (90kg) or 50 kg" value={foodQuantity} onChange={(event) => setFoodQuantity(event.target.value)} />
+                  </label>
+                </div>
+              )}
               <label className="block text-sm font-medium text-slate-700">
-                Receipt / transaction reference
-                <input className={fieldClass} maxLength={120} required value={receiptReference} onChange={(event) => setReceiptReference(event.target.value)} />
+                {receiptMethod === 'in_kind_food' ? 'Store voucher / delivery note ref (optional)' : 'Receipt / transaction reference'}
+                <input className={fieldClass} maxLength={120} required={receiptMethod !== 'in_kind_food'} placeholder={receiptMethod === 'in_kind_food' ? 'Auto-generated if left blank' : ''} value={receiptReference} onChange={(event) => setReceiptReference(event.target.value)} />
               </label>
               <label className="block text-sm font-medium text-slate-700">
                 Payer name (optional)

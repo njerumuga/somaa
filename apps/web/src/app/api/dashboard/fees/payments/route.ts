@@ -6,9 +6,11 @@ import { getStaffContext } from '../../../../../lib/staff-auth';
 const paymentSchema = z.object({
   invoiceId: z.string().uuid(),
   amount: z.coerce.number().positive().max(9_999_999_999.99),
-  method: z.enum(['cash', 'bank', 'mpesa_c2b']),
-  reference: z.string().trim().min(1).max(120),
+  method: z.enum(['cash', 'bank', 'mpesa_c2b', 'in_kind_food']),
+  reference: z.string().trim().max(120).optional().default(''),
   payerName: z.string().trim().max(120).optional().default(''),
+  foodItem: z.string().trim().max(80).optional().default(''),
+  foodQuantity: z.string().trim().max(60).optional().default(''),
 });
 
 export async function POST(request: Request) {
@@ -32,12 +34,35 @@ export async function POST(request: Request) {
     );
   }
 
+  const isInKind = parsed.data.method === 'in_kind_food';
+  if (isInKind && !parsed.data.foodItem.trim()) {
+    return NextResponse.json(
+      { error: 'Enter the food or produce item brought (e.g. Beans, Maize, Sugar, Firewood).' },
+      { status: 400 },
+    );
+  }
+  if (!isInKind && !parsed.data.reference.trim()) {
+    return NextResponse.json(
+      { error: 'Receipt or transaction reference is required.' },
+      { status: 400 },
+    );
+  }
+
+  const dbChannel = isInKind ? 'cash' : parsed.data.method;
+  const qtySuffix = parsed.data.foodQuantity.trim() ? ` (${parsed.data.foodQuantity.trim()})` : '';
+  const refSuffix = parsed.data.reference.trim()
+    ? ` #${parsed.data.reference.trim()}`
+    : ` #IK-${Date.now().toString().slice(-6)}`;
+  const finalReference = isInKind
+    ? `FOOD: ${parsed.data.foodItem.trim()}${qtySuffix}${refSuffix}`
+    : parsed.data.reference.trim();
+
   const { data, error } = await createSupabaseAdminClient().rpc('record_manual_fee_payment', {
     p_school_id: staff.schoolId,
     p_invoice_id: parsed.data.invoiceId,
     p_amount: parsed.data.amount,
-    p_payment_channel: parsed.data.method,
-    p_reference: parsed.data.reference,
+    p_payment_channel: dbChannel,
+    p_reference: finalReference,
     p_payer_name: parsed.data.payerName,
   });
 

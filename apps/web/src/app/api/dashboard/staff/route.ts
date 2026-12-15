@@ -13,7 +13,7 @@ const createSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
   phone: z.string().trim().min(7).max(40),
-  role: z.enum(['teacher', 'bursar', 'admin']),
+  role: z.enum(['teacher', 'bursar', 'admin', 'nurse', 'librarian', 'gate', 'driver', 'staff']),
 });
 
 const updateSchema = z.object({
@@ -196,4 +196,63 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Could not save this staff profile.' }, { status: 500 });
   }
   return NextResponse.json({ updated: true });
+}
+
+
+export async function DELETE(request: Request) {
+  const staff = await getStaffContext(['admin', 'principal']);
+  if (staff.authorized === false) {
+    return NextResponse.json({ error: staff.message }, { status: staff.status });
+  }
+
+  const id = new URL(request.url).searchParams.get('id') ?? '';
+  if (!id || !z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: 'Valid staff ID is required.' }, { status: 400 });
+  }
+  if (id === staff.userId) {
+    return NextResponse.json({ error: 'You cannot remove your own account.' }, { status: 400 });
+  }
+
+  const supabase = createSupabaseAdminClient();
+  const { data: member, error: memberError } = await supabase
+    .from('staff_profiles')
+    .select('id, role, is_active')
+    .eq('school_id', staff.schoolId)
+    .eq('id', id)
+    .maybeSingle();
+
+  if (memberError) {
+    return NextResponse.json({ error: 'Could not look up staff member.' }, { status: 500 });
+  }
+  if (!member) {
+    return NextResponse.json({ error: 'Staff member not found.' }, { status: 404 });
+  }
+
+  if (['admin', 'principal'].includes(member.role) && member.is_active) {
+    const { count } = await supabase
+      .from('staff_profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('school_id', staff.schoolId)
+      .eq('is_active', true)
+      .in('role', ['admin', 'principal']);
+    if ((count ?? 0) <= 1) {
+      return NextResponse.json({ error: 'A school must keep at least one active administrator.' }, { status: 409 });
+    }
+  }
+
+  const { error: deleteProfileError } = await supabase
+    .from('staff_profiles')
+    .delete()
+    .eq('school_id', staff.schoolId)
+    .eq('id', id);
+
+  if (deleteProfileError) {
+    return NextResponse.json(
+      { error: 'Could not permanently remove staff member because they have linked school records. Deactivate them instead.' },
+      { status: 409 },
+    );
+  }
+
+  await supabase.auth.admin.deleteUser(id).catch(() => null);
+  return NextResponse.json({ removed: true });
 }

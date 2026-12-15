@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { LoaderCircle, UserPlus } from 'lucide-react';
+import { LoaderCircle, Trash2, UserPlus } from 'lucide-react';
 
 interface StaffMember {
   id: string;
@@ -33,7 +33,7 @@ export default function StaffPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<'teacher' | 'bursar' | 'admin'>('teacher');
+  const [role, setRole] = useState<'teacher' | 'bursar' | 'admin' | 'nurse' | 'librarian' | 'gate' | 'driver' | 'staff'>('teacher');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState('');
@@ -111,6 +111,28 @@ export default function StaffPage() {
     }
   }
 
+  async function removeMember(member: StaffMember) {
+    if (!window.confirm(`Remove ${member.full_name} (${member.role}) from the school system? If they have linked records, deactivate them instead.`)) {
+      return;
+    }
+    setBusyId(member.id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/dashboard/staff?id=${encodeURIComponent(member.id)}`, {
+        method: 'DELETE',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not remove this staff member.');
+      setNotice(`${member.full_name} was removed from school staff.`);
+      await loadStaff();
+    } catch (removeError: unknown) {
+      setError(removeError instanceof Error ? removeError.message : 'Could not remove this staff member.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   async function resendInvite(member: StaffMember) {
     setBusyId(member.id);
     setError('');
@@ -179,6 +201,11 @@ export default function StaffPage() {
             <select className={inputClass} value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
               <option value="teacher">Teacher</option>
               <option value="bursar">Bursar</option>
+              <option value="nurse">Nurse</option>
+              <option value="librarian">Librarian</option>
+              <option value="gate">Gate Security</option>
+              <option value="driver">Driver</option>
+              <option value="staff">Support Staff</option>
               <option value="admin">Admin</option>
             </select>
           </label>
@@ -203,7 +230,7 @@ export default function StaffPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <tr><th className="px-5 py-3">Staff member</th><th className="px-5 py-3">Phone</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Invite</th></tr>
+                <tr><th className="px-5 py-3">Staff member</th><th className="px-5 py-3">Phone</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Invite</th><th className="px-5 py-3 text-right">Action</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {members.map((member) => (
@@ -248,6 +275,16 @@ export default function StaffPage() {
                           {busyId === member.id ? 'Sending…' : 'Resend invite'}
                         </button>
                       ) : <span className="text-xs text-slate-400">—</span>}
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <button
+                        type="button"
+                        disabled={busyId === member.id}
+                        onClick={() => void removeMember(member)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <Trash2 size={13} /> Remove
+                      </button>
                     </td>
                   </tr>
                 ))}
