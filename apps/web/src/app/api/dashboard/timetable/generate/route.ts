@@ -73,9 +73,34 @@ export async function POST(request: Request) {
     );
   }
 
+  // Inherit grade-level subject loads for any stream that has no custom loads assigned yet
+  const effectiveLoads = [...loadsResult.data];
+  const streamsWithLoads = new Set(loadsResult.data.map((l) => l.stream_id));
+
+  for (const stream of streamsResult.data) {
+    if (streamsWithLoads.has(stream.id)) continue;
+    const normGrade = stream.grade_level.trim().toLowerCase();
+    const siblingStream = streamsResult.data.find(
+      (s) => s.id !== stream.id && s.grade_level.trim().toLowerCase() === normGrade && streamsWithLoads.has(s.id),
+    );
+    const templateStream =
+      siblingStream ?? streamsResult.data.find((s) => streamsWithLoads.has(s.id));
+
+    if (templateStream) {
+      const templateLoads = loadsResult.data.filter((l) => l.stream_id === templateStream.id);
+      for (const tl of templateLoads) {
+        effectiveLoads.push({
+          ...tl,
+          id: `inherited-${stream.id}-${tl.id}`,
+          stream_id: stream.id,
+        });
+      }
+    }
+  }
+
   const result = generateCollisionFreeTimetable(
     bellResult.data,
-    loadsResult.data,
+    effectiveLoads,
     lockedResult.data ?? [],
   );
 
@@ -99,8 +124,6 @@ export async function POST(request: Request) {
     const fillerSubjects = ['Library & Reading', 'Guided Prep / Study', 'Pastoral & Life Skills', 'Remedial / Practice'];
 
     for (const stream of streamsResult.data) {
-      const streamHasAnyLoad = loadsResult.data.some((l) => l.stream_id === stream.id);
-      if (!streamHasAnyLoad) continue;
 
       let fillerIdx = 0;
       for (const bell of lessonBells) {
