@@ -5,8 +5,6 @@ import { getStaffContext } from '../../lib/staff-auth';
 import { DashboardSidebar } from './_components/sidebar';
 import { SubscriptionAccess } from './_components/subscription-access';
 
-export const dynamic = 'force-dynamic';
-
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const staff = await getStaffContext([
     'admin',
@@ -34,7 +32,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   return (
     <div className="min-h-screen bg-slate-50 lg:flex">
       <DashboardSidebar schoolName={school.name} role={staff.role} />
-      <main className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
+      <main className="min-w-0 flex-1 px-4 py-5 sm:px-8 sm:py-8 lg:p-10">
         <SubscriptionAccess
           tier={school.subscription_tier}
           status={school.subscription_status}

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import {
   canAccessFeature,
   getEffectiveSubscriptionStatus,
@@ -24,12 +25,17 @@ export type StaffContextResult =
       requiredTier?: SubscriptionTier;
     };
 
+
+const getCachedAuthUser = cache(async () => {
+  const supabase = await createServerSupabaseClient();
+  return supabase.auth.getUser();
+});
+
 export async function getStaffContext(
   allowedRoles: readonly StaffRole[],
   feature: SubscriptionFeature | null = 'students_streams',
 ): Promise<StaffContextResult> {
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase.auth.getUser();
+  const { data, error } = await getCachedAuthUser();
 
   if (error || !data.user) {
     return { authorized: false, status: 401, message: 'Please sign in.' };
