@@ -356,7 +356,7 @@ export default function ExamsPage() {
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="mt-7 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="glass-card mt-7 p-5">
         <div className="grid gap-4 md:grid-cols-3">
           <label className="text-sm font-medium text-slate-700">
             Active term
@@ -399,7 +399,7 @@ export default function ExamsPage() {
         </div>
       </section>
 
-      <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="glass-card mt-6 overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-bold text-[#0F172A]">Marks grid</h2>
@@ -428,8 +428,65 @@ export default function ExamsPage() {
         ) : !subjectName.trim() ? (
           <p className="p-10 text-center text-sm text-slate-500">Enter a subject to begin recording marks.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+          <>
+            {/* Mobile thumb-friendly score cards */}
+            <div className="divide-y divide-slate-200/60 md:hidden">
+              {learners.map((learner) => {
+                const saved = selectedAssessments.find((assessment) => assessment.learner_id === learner.id);
+                const draft = draftMarks[learner.id];
+                const scoreText = draft?.score ?? (saved?.raw_score === null || !saved ? '' : String(saved.raw_score));
+                const numericScore = scoreText === '' ? null : Number(scoreText);
+                const cbcLevel =
+                  numericScore !== null && Number.isFinite(numericScore) && numericScore >= 0 && numericScore <= 100
+                    ? scoreToCBCLevel(numericScore)
+                    : '—';
+
+                return (
+                  <div key={learner.id} className="space-y-3 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#0F172A]">{learner.first_name} {learner.last_name}</p>
+                        <p className="font-mono text-xs text-slate-500">{learner.admission_number}</p>
+                      </div>
+                      <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-extrabold text-[#065F46]">
+                        {cbcLevel}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="col-span-1 text-xs font-semibold text-slate-600">
+                        Score / 100
+                        <input
+                          aria-label={`Mobile score for ${learner.first_name} ${learner.last_name}`}
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          className="glass-input mt-1 block w-full text-center font-bold"
+                          value={scoreText}
+                          onChange={(event) => updateDraft(learner.id, { score: event.target.value })}
+                        />
+                      </label>
+                      <label className="col-span-2 text-xs font-semibold text-slate-600">
+                        Remarks
+                        <input
+                          aria-label={`Mobile remarks for ${learner.first_name} ${learner.last_name}`}
+                          className="glass-input mt-1 block w-full"
+                          placeholder="Optional comment"
+                          maxLength={1000}
+                          value={draft?.teacherRemarks ?? saved?.teacher_remarks ?? ''}
+                          onChange={(event) => updateDraft(learner.id, { teacherRemarks: event.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop marks table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th scope="col" className="px-5 py-3">Admission no.</th>
@@ -484,6 +541,7 @@ export default function ExamsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
       <p className="mt-4 text-xs text-slate-500">

@@ -1187,19 +1187,19 @@ export default function TimetablePage() {
 
       {/* KPI Strip */}
       <div className="print:hidden mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="glass-card p-4">
           <p className="text-xs font-semibold uppercase text-slate-500">Streams Covered</p>
           <p className="mt-1 text-2xl font-bold text-[#0F172A]">{streams.length}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="glass-card p-4">
           <p className="text-xs font-semibold uppercase text-slate-500">Bell Slots Configured</p>
           <p className="mt-1 text-2xl font-bold text-[#0F172A]">{bellSlots.length}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="glass-card p-4">
           <p className="text-xs font-semibold uppercase text-slate-500">Core Subject Lessons / Wk</p>
           <p className="mt-1 text-2xl font-bold text-[#0F172A]">{totalWeeklyLessons}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="glass-card p-4">
           <p className="text-xs font-semibold uppercase text-slate-500">Total Scheduled Periods</p>
           <div className="mt-1 flex items-center gap-2">
             <p className="text-2xl font-bold text-[#065F46]">{entries.length}</p>
@@ -1321,7 +1321,7 @@ export default function TimetablePage() {
         </div>
       ) : tab === 'grid' ? (
         <section className={`mt-6 ${printPackMode !== 'current' ? 'print:hidden' : ''}`}>
-          <div className="print:hidden flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="print:hidden flex flex-col gap-3 glass-card p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">
               {[
                 { id: 'stream', label: 'Class Wall Chart (By Stream)' },
@@ -1497,7 +1497,7 @@ export default function TimetablePage() {
         </section>
       ) : tab === 'bell' && canManage ? (
         <section className="mt-6 space-y-6">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="glass-card p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-bold text-[#0F172A]">Quick Kenyan Bell Schedule Presets</h2>
@@ -1536,7 +1536,7 @@ export default function TimetablePage() {
             </div>
           </div>
 
-          <form onSubmit={submitBellSlot} className="rounded-xl border border-slate-200 bg-white p-5">
+          <form onSubmit={submitBellSlot} className="glass-card p-5">
             <h3 className="font-bold text-[#0F172A]">Add or Update Bell / Activity Slot</h3>
             <p className="mt-1 text-xs text-slate-600">
               Set exact start &amp; end times for lessons, tea break, lunch, assembly, clubs, or games, and assign the Games/Clubs teacher if applicable.
@@ -1678,7 +1678,7 @@ export default function TimetablePage() {
         </section>
       ) : tab === 'loads' && canManage ? (
         <section className="mt-6 space-y-6">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="glass-card p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-bold text-[#0F172A]">New Teacher Joined?</h2>
@@ -1752,7 +1752,7 @@ export default function TimetablePage() {
             )}
           </div>
 
-          <form onSubmit={submitSubjectLoad} className="rounded-xl border border-slate-200 bg-white p-5">
+          <form onSubmit={submitSubjectLoad} className="glass-card p-5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-bold text-[#0F172A]">Assign Subject, Teacher Load &amp; Availability</h2>
@@ -1957,7 +1957,7 @@ export default function TimetablePage() {
         </section>
       ) : (
         <section className="mt-6 space-y-6">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="glass-card p-5">
             <h2 className="font-bold text-[#0F172A]">Absent Teacher Relief &amp; Cover Finder</h2>
             <p className="mt-1 text-xs text-slate-600">
               Select a day and period to instantly see which teachers have a free lesson and can cover an absent colleague.
@@ -2016,7 +2016,7 @@ export default function TimetablePage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="glass-card p-5">
               <div className="flex items-center gap-2">
                 <Users className="text-slate-600" size={18} />
                 <h3 className="font-bold text-[#0F172A]">

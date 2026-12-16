@@ -428,7 +428,7 @@ export default function StudentsPage() {
       )}
 
       <div className="mt-7 grid gap-5 xl:grid-cols-[0.85fr_1.15fr]">
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="glass-card p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-bold text-[#0F172A]">
               {editingStreamId ? 'Edit grade level & stream' : 'Grade levels & streams'}
@@ -540,7 +540,7 @@ export default function StudentsPage() {
           </div>
         </section>
 
-        {canManage && <section className="rounded-xl border border-slate-200 bg-white p-5">
+        {canManage && <section className="glass-card p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
@@ -627,8 +627,8 @@ export default function StudentsPage() {
         </section>}
       </div>
 
-      <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <section className="glass-card mt-6 overflow-hidden">
+        <div className="flex flex-col gap-4 border-b border-white/70 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-bold text-[#0F172A]">Learner roster</h2>
             <p className="mt-1 text-sm text-slate-500">
@@ -675,8 +675,59 @@ export default function StudentsPage() {
             <p className="mt-1 text-sm text-slate-500">Add a learner or import your class list.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+          <>
+            {/* Mobile stacked glass learner cards */}
+            <div className="divide-y divide-slate-200/60 md:hidden">
+              {visibleLearners.map((learner) => (
+                <div key={learner.id} className="space-y-2.5 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#0F172A]">
+                        {learner.first_name} {learner.last_name}
+                      </p>
+                      <p className="mt-0.5 font-mono text-xs font-semibold text-[#065F46]">
+                        {learner.admission_number}
+                      </p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${learner.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {learner.status}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <span className="rounded-lg bg-white/80 px-2.5 py-1 font-semibold text-slate-800 ring-1 ring-slate-200/70">
+                      {learner.stream ? `${learner.stream.grade_level} · ${learner.stream.stream_name}` : 'Unassigned'}
+                    </span>
+                    <span className="capitalize">
+                      {learner.gender ?? '—'} · {learner.boarding_status}
+                    </span>
+                  </div>
+                  {canManage && (
+                    <div className="flex items-center gap-2 pt-1">
+                      {learner.status === 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => void removeLearner(learner, 'withdraw')}
+                          className="flex-1 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2 text-xs font-bold text-amber-800 active:scale-95"
+                        >
+                          Withdraw
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void removeLearner(learner, 'delete')}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-bold text-red-700 active:scale-95"
+                      >
+                        <Trash2 size={13} /> Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop roster table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th scope="col" className="px-5 py-3">Admission no.</th>
@@ -732,6 +783,7 @@ export default function StudentsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
@@ -746,7 +798,7 @@ export default function StudentsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-learner-title"
-            className="my-auto w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl"
+            className="my-auto w-full max-w-2xl glass-panel p-6"
           >
             <h2 id="add-learner-title" className="text-xl font-bold text-[#0F172A]">Add learner</h2>
             <p className="mt-1 text-sm text-slate-600">Add a learner to an existing stream.</p>

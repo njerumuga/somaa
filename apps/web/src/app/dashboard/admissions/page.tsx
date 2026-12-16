@@ -27,7 +27,7 @@ interface Stream {
 }
 
 const fieldClass =
-  'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#065F46]';
+  'glass-input';
 
 export default function AdmissionsPage() {
   const [applications, setApplications] = useState<Application[]>([]);
@@ -110,13 +110,13 @@ export default function AdmissionsPage() {
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="glass-card mt-6 inline-flex flex-wrap gap-1.5 p-1.5">
         {(['pending', 'approved', 'rejected'] as const).map((status) => (
           <button
             key={status}
             onClick={() => setStatusFilter(status)}
             className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
-              statusFilter === status ? 'bg-[#065F46] text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
+              statusFilter === status ? 'bg-gradient-to-r from-[#065F46] to-emerald-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70 hover:text-[#0F172A]'
             }`}
           >
             {status}
@@ -129,7 +129,7 @@ export default function AdmissionsPage() {
           <LoaderCircle size={18} className="animate-spin" /> Loading applications…
         </div>
       ) : visibleApplications.length === 0 ? (
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+        <div className="glass-card mt-6 p-10 text-center text-sm text-slate-500">
           No {statusFilter} applications.
         </div>
       ) : (
@@ -137,7 +137,7 @@ export default function AdmissionsPage() {
           {visibleApplications.map((application) => {
             const gradeStreams = streams.filter((stream) => stream.grade_level.trim().toLowerCase() === application.target_grade.trim().toLowerCase());
             return (
-              <article key={application.id} className="rounded-xl border border-slate-200 bg-white p-5">
+              <article key={application.id} className="glass-card p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
