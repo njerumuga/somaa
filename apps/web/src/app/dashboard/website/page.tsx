@@ -57,7 +57,7 @@ const defaultColors: ThemeColors = {
   accent: '#D97706',
 };
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'glass-input mt-1.5 block w-full';
 const labelClass = 'block text-sm font-medium text-slate-700';
 type TextConfigField =
   | 'motto'
@@ -434,10 +434,10 @@ export default function WebsiteBuilderPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <a href={previewLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <a href={previewLink} target="_blank" rel="noreferrer" className="glass-card-interactive inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800">
             Preview live site <ExternalLink size={16} />
           </a>
-          <button onClick={saveSettings} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+          <button onClick={saveSettings} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#065F46] to-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:brightness-105 active:scale-95 disabled:opacity-60">
             {saving ? <LoaderCircle className="animate-spin" size={16} /> : <Save size={16} />}
             {saving ? 'Saving…' : 'Save changes'}
           </button>
@@ -446,7 +446,7 @@ export default function WebsiteBuilderPage() {
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="mt-5 flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800"><Check size={16} /> {message}</p>}
 
-      <div className="mt-5 grid gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 lg:grid-cols-12 lg:items-center">
+      <div className="glass-panel mt-5 grid gap-4 border-emerald-200/70 bg-gradient-to-r from-emerald-50/70 via-white/80 to-amber-50/40 p-4 sm:p-5 lg:grid-cols-12 lg:items-center">
         <div className="lg:col-span-7">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#065F46]">
             <Globe size={14} /> Published School Website &amp; Parent Link
@@ -479,7 +479,7 @@ export default function WebsiteBuilderPage() {
           </p>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs lg:col-span-5">
+        <div className="rounded-2xl border border-white/90 bg-white/85 p-3.5 shadow-xs backdrop-blur-md lg:col-span-5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Google Search Preview
           </p>
@@ -493,10 +493,20 @@ export default function WebsiteBuilderPage() {
         </div>
       </div>
 
-      <div className="mt-7 border-b border-slate-200">
-        <div className="-mb-px flex gap-2 overflow-x-auto" role="tablist" aria-label="Website settings">
+      <div className="mt-6">
+        <div className="glass-card flex gap-1.5 overflow-x-auto p-1.5" role="tablist" aria-label="Website settings">
           {tabs.map((tab) => (
-            <button key={tab} role="tab" aria-selected={activeTab === tab} onClick={() => changeTab(tab)} className={`whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold ${activeTab === tab ? 'border-[#065F46] text-[#065F46]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+            <button
+              key={tab}
+              role="tab"
+              aria-selected={activeTab === tab}
+              onClick={() => changeTab(tab)}
+              className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+                activeTab === tab
+                  ? 'bg-gradient-to-r from-[#065F46] to-emerald-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-white/70 hover:text-[#0F172A]'
+              }`}
+            >
               {tab}
             </button>
           ))}
@@ -505,7 +515,7 @@ export default function WebsiteBuilderPage() {
 
       {activeTab === 'Brand & Hero' && (
         <section className="mt-6 grid gap-6 lg:grid-cols-2">
-          <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="space-y-5 glass-card p-5 sm:p-6">
             <h2 className="font-bold text-[#0F172A]">School identity</h2>
             <p className="text-sm text-slate-600">Your crest and motto appear across the public portal.</p>
             <SectionToggle label="Show hero banner" checked={settings.website_sections.hero !== false} onChange={() => toggleSection('hero')} />
@@ -533,7 +543,7 @@ export default function WebsiteBuilderPage() {
 
       {activeTab === 'Principal & About' && (
         <section className="mt-6 grid gap-6 lg:grid-cols-[1fr_0.8fr]">
-          <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="space-y-5 glass-card p-5 sm:p-6">
             <h2 className="font-bold text-[#0F172A]">Principal&apos;s desk</h2>
             <SectionToggle label="Show leadership and about section" checked={settings.website_sections.principal_welcome !== false} onChange={() => toggleSection('principal_welcome')} />
             <div className="grid gap-4 sm:grid-cols-2">
@@ -554,14 +564,14 @@ export default function WebsiteBuilderPage() {
 
       {activeTab === 'Academics & Admissions' && (
         <section className="mt-6 space-y-6">
-          <div className="grid gap-5 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-5 glass-card p-5 sm:grid-cols-2 lg:grid-cols-4">
             <NumberField label="Learners" value={config.students} onChange={(value) => updateConfig('students', value)} />
             <NumberField label="Teachers" value={config.teachers} onChange={(value) => updateConfig('teachers', value)} />
             <TextField label="KCPE mean / academic highlight" value={config.kcpe_mean} maxLength={40} onChange={setText('kcpe_mean')} placeholder="e.g. 365 points" />
             <NumberField label="Years of excellence" value={config.years_of_excellence} onChange={(value) => updateConfig('years_of_excellence', value)} />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="space-y-4 glass-card p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-bold text-[#0F172A]">CBC learning programmes</h2>
                 <button onClick={() => updateConfig('programs', [...config.programs, { title: '', grades: '', description: '' }])} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Add programme</button>
@@ -577,7 +587,7 @@ export default function WebsiteBuilderPage() {
                 </div>
               ))}
             </div>
-            <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="space-y-5 glass-card p-5 sm:p-6">
               <h2 className="font-bold text-[#0F172A]">Co-curricular and admissions</h2>
               <SectionToggle label="Show term dates" checked={settings.website_sections.term_dates !== false} onChange={() => toggleSection('term_dates')} />
               <SectionToggle label="Show online admissions inquiry" checked={settings.website_sections.admissions !== false} onChange={() => toggleSection('admissions')} />
@@ -595,7 +605,7 @@ export default function WebsiteBuilderPage() {
       )}
 
       {activeTab === 'Photo Gallery' && (
-        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <section className="mt-6 glass-card p-5 sm:p-6">
           <h2 className="font-bold text-[#0F172A]">School photo gallery</h2>
           <SectionToggle label="Show photo gallery on public site" checked={settings.website_sections.gallery !== false} onChange={() => toggleSection('gallery')} />
           <p className="mt-1 text-sm text-slate-600">Upload JPEG, PNG, WebP or GIF photos up to 5 MB each.</p>
@@ -638,7 +648,7 @@ export default function WebsiteBuilderPage() {
 
       {activeTab === 'Contact & Map' && (
         <section className="mt-6 grid gap-6 lg:grid-cols-2">
-          <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="space-y-5 glass-card p-5 sm:p-6">
             <h2 className="font-bold text-[#0F172A]">Contact information</h2>
             <TextField label="County" value={settings.county} maxLength={80} onChange={(county) => setSettings({ ...settings, county })} placeholder="e.g. Kiambu" />
             <div className="grid gap-4 sm:grid-cols-2">
@@ -650,7 +660,7 @@ export default function WebsiteBuilderPage() {
             <TextField label="Physical address" value={config.physical_address} maxLength={300} onChange={setText('physical_address')} multiline />
             <TextField label="Google Maps embed URL" value={config.google_maps_embed_url} maxLength={2048} onChange={setText('google_maps_embed_url')} placeholder="https://www.google.com/maps/embed?pb=…" />
           </div>
-          <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="space-y-5 glass-card p-5 sm:p-6">
             <h2 className="font-bold text-[#0F172A]">Social channels</h2>
             <TextField label="Facebook page URL" value={config.facebook_url} maxLength={2048} onChange={setText('facebook_url')} />
             <TextField label="Instagram profile URL" value={config.instagram_url} maxLength={2048} onChange={setText('instagram_url')} />
@@ -676,7 +686,7 @@ export default function WebsiteBuilderPage() {
           ) : (
             <div className="mt-5 space-y-4">
               {inquiries.map((inquiry) => (
-                <article key={inquiry.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                <article key={inquiry.id} className="glass-card p-5">
                   <div className="flex flex-col gap-4 sm:flex-row sm:justify-between">
                     <div className="min-w-0">
                       <h3 className="font-bold text-[#0F172A]">{inquiry.student_name} · {inquiry.grade_applying_for}</h3>
@@ -721,7 +731,7 @@ function ImageUpload({
       <p className={labelClass}>{label}</p>
       {value && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={value} alt="" className="h-32 w-full rounded-lg border border-slate-200 object-cover" />
+        <img src={value} alt="" className={`h-32 w-full rounded-xl border border-white/80 bg-white/70 ${label.toLowerCase().includes('logo') || label.toLowerCase().includes('crest') ? 'object-contain p-2' : 'object-cover'}`} />
       )}
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
         {uploading ? <LoaderCircle size={14} className="animate-spin" /> : <ImagePlus size={14} />}

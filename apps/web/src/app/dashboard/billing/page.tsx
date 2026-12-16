@@ -250,7 +250,7 @@ export default function BillingPage() {
       {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
       <section className="mt-6 grid gap-4 lg:grid-cols-3">
-        <div className="rounded-xl border border-emerald-100 bg-white p-5">
+        <div className="glass-card p-5">
           <p className="text-sm font-medium text-slate-500">Current plan</p>
           <div className="mt-2 flex items-center justify-between gap-3">
             <h2 className="text-2xl font-bold capitalize text-[#0F172A]">{data.school.subscription_tier}</h2>
@@ -258,7 +258,7 @@ export default function BillingPage() {
           </div>
           <p className="mt-2 text-sm text-slate-600">{kes(currentRate)} per active learner per term</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="glass-card p-5">
           <p className="text-sm font-medium text-slate-500">Active learners &amp; unlocked seats</p>
           <p className="mt-2 text-2xl font-bold text-[#0F172A]">
             {data.activeLearnerCount.toLocaleString('en-KE')}
@@ -270,7 +270,7 @@ export default function BillingPage() {
             Billable seats: {data.seatSummary.billableLearners} (min {data.minBillableLearners}) · <span className="font-semibold text-[#065F46]">Staff unlimited &amp; free</span>
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="glass-card p-5">
           <p className="text-sm font-medium text-slate-500">{effectiveStatus === 'trialing' ? 'Free trial' : 'Term renewal'}</p>
           {effectiveStatus === 'trialing' ? (
             <>
@@ -298,28 +298,46 @@ export default function BillingPage() {
                 : 'A plan change takes effect after M-Pesa confirms payment.'}
             </p>
           </div>
-          <label className="block text-sm font-medium text-slate-700 sm:w-64">
-            Learner seats (minimum {minSeatsRequired})
-            <input
-              type="number"
-              min={minSeatsRequired}
-              max={100000}
-              step={1}
-              value={customSeats || String(minSeatsRequired)}
-              onChange={(event) => setCustomSeats(event.target.value)}
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[#0F172A] outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
-            />
-          </label>
+          <div className="sm:w-72">
+            <label className="block text-sm font-medium text-slate-700">
+              Learner seats (minimum {minSeatsRequired})
+              <input
+                type="number"
+                min={minSeatsRequired}
+                max={100000}
+                step={1}
+                value={customSeats || String(minSeatsRequired)}
+                onChange={(event) => setCustomSeats(event.target.value)}
+                className="glass-input mt-1.5 block w-full font-bold text-[#0F172A]"
+              />
+            </label>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[50, 100, 250, 500].filter((n) => n >= minSeatsRequired).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setCustomSeats(String(preset))}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                    payableSeats === preset
+                      ? 'border-[#065F46] bg-[#065F46] text-white'
+                      : 'border-white/80 bg-white/75 text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  {preset} seats
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
           {TIER_DETAILS.map(({ tier, summary, features }) => (
             <div
               key={tier}
-              className={`rounded-xl border bg-white p-5 transition ${activeSelectedTier === tier ? 'border-[#065F46] ring-2 ring-emerald-100' : 'border-slate-200 hover:border-emerald-300'}`}
+              className={`glass-card relative p-5 transition-all duration-200 ${activeSelectedTier === tier ? 'border-[#065F46] bg-white/90 ring-2 ring-emerald-500/25 shadow-[0_14px_38px_rgba(6,95,70,0.12)]' : 'hover:-translate-y-0.5 hover:border-emerald-300/80 hover:bg-white/85'}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-bold capitalize text-[#0F172A]">{tier}</h3>
+                  <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-extrabold capitalize text-[#0F172A]">{tier}</h3>{tier === 'growth' && <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-[#D97706]">Most Popular</span>}</div>
                   <p className="mt-1 text-sm text-slate-600">{summary}</p>
                 </div>
                 <button
@@ -364,11 +382,11 @@ export default function BillingPage() {
         </div>
       </section>
 
-      <form onSubmit={paySubscription} className="mt-6 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-end">
+      <form onSubmit={paySubscription} className="glass-panel mt-6 flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:p-6">
         <label className="flex-1 text-sm font-medium text-slate-700">
           M-Pesa phone number
           <input
-            className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+            className="glass-input mt-1.5 block w-full"
             type="tel"
             autoComplete="tel"
             inputMode="tel"
@@ -381,7 +399,7 @@ export default function BillingPage() {
         </label>
         <button
           disabled={submitting || !data.currentTerm || hasPendingInvoice || (data.seatSummary.isTopUp && activeSelectedTier === data.school.subscription_tier && data.seatSummary.additionalLearnersToPay === 0)}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#065F46] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#065F46] to-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-950/15 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-50"
         >
           {submitting ? <LoaderCircle className="animate-spin" size={17} /> : <Smartphone size={17} />}
           {payableSeats > 0
@@ -391,13 +409,38 @@ export default function BillingPage() {
         {hasPendingInvoice && <p className="text-sm text-amber-800">An invoice is awaiting M-Pesa confirmation.</p>}
       </form>
 
-      <section className="mt-9 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 p-5">
+      <section className="glass-card mt-9 overflow-hidden">
+        <div className="border-b border-white/70 p-5">
           <h2 className="font-bold text-[#0F172A]">Termly invoice history</h2>
+          <p className="mt-0.5 text-xs text-slate-500">All termly subscription invoices and M-Pesa confirmation receipts</p>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile stacked glass cards */}
+        <div className="divide-y divide-slate-200/60 md:hidden">
+          {data.invoices.map((invoice) => (
+            <div key={invoice.id} className="space-y-2 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#0F172A]">{invoice.invoice_number}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${invoice.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : invoice.status === 'void' ? 'bg-slate-200/70 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
+                  {invoice.status === 'unpaid' && invoice.checkout_request_id ? 'awaiting payment' : invoice.status}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs capitalize text-slate-600">
+                  {invoice.tier} · {invoice.learner_count} × {kes(invoice.rate_per_learner)}
+                </span>
+                <span className="text-sm font-extrabold text-[#0F172A]">{kes(invoice.amount_kes)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Due {formatDate(invoice.due_date)}</span>
+                {invoice.mpesa_receipt && <span className="font-mono font-semibold text-[#065F46]">{invoice.mpesa_receipt}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop ledger table */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <thead className="bg-white/60 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Invoice</th>
                 <th className="px-5 py-3">Plan</th>
