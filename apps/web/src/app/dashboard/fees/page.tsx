@@ -133,6 +133,13 @@ export default function FeesPage() {
   const [voidingPayment, setVoidingPayment] = useState<Payment | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [savingVoid, setSavingVoid] = useState(false);
+  const [rolloverOpen, setRolloverOpen] = useState(false);
+  const [newTermYear, setNewTermYear] = useState<number>(new Date().getFullYear());
+  const [newTermNum, setNewTermNum] = useState<1 | 2 | 3>(1);
+  const [newTermStart, setNewTermStart] = useState(`${new Date().getFullYear()}-01-06`);
+  const [newTermEnd, setNewTermEnd] = useState(`${new Date().getFullYear()}-04-04`);
+  const [autoRolloverInvoices, setAutoRolloverInvoices] = useState(true);
+  const [creatingTerm, setCreatingTerm] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const requestId = useRef(0);
@@ -498,6 +505,41 @@ export default function FeesPage() {
       : [...current, invoiceId]);
   }
 
+  async function createTermRollover(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreatingTerm(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/fees/terms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          academicYear: Number(newTermYear),
+          termNumber: newTermNum,
+          startDate: newTermStart,
+          endDate: newTermEnd,
+          autoGenerateInvoices: autoRolloverInvoices,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not start new academic term.');
+      setRolloverOpen(false);
+      setTermId(result.term.id);
+      setNotice(
+        `Activated ${result.term.academic_year} · Term ${result.term.term_number}.` +
+          (autoRolloverInvoices
+            ? ` Issued ${result.invoicesCreated} invoice(s) with prior balances & credits carried forward.`
+            : ''),
+      );
+      await loadWorkspace(result.term.id);
+    } catch (rollErr: unknown) {
+      setError(rollErr instanceof Error ? rollErr.message : 'Could not start new academic term.');
+    } finally {
+      setCreatingTerm(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -506,8 +548,9 @@ export default function FeesPage() {
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">Fee Ledger</h1>
           <p className="mt-2 text-sm text-slate-600">Set term fees, issue invoices, and record cash, bank, and M-Pesa references in KES.</p>
         </div>
-        <label className="w-full text-sm font-medium text-slate-700 sm:max-w-xs">
-          Academic term
+        <div className="flex w-full flex-col gap-2 sm:max-w-md sm:flex-row sm:items-end">
+          <label className="flex-1 text-sm font-medium text-slate-700">
+            Academic term
           <select
             className={fieldClass}
             value={termId}
@@ -527,6 +570,14 @@ export default function FeesPage() {
             ))}
           </select>
         </label>
+          <button
+            type="button"
+            onClick={() => setRolloverOpen(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#065F46] bg-white/85 px-3.5 py-2.5 text-sm font-semibold text-[#065F46] shadow-sm hover:bg-emerald-50"
+          >
+            <Plus size={15} /> New Term &amp; Rollover
+          </button>
+        </div>
       </div>
 
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
@@ -1325,6 +1376,115 @@ export default function FeesPage() {
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
+
+      {rolloverOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRolloverOpen(false);
+          }}
+        >
+          <form
+            onSubmit={createTermRollover}
+            className="glass-panel my-auto w-full max-w-lg space-y-4 p-6"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#D97706]">Academic Rollover</p>
+                <h2 className="mt-1 text-xl font-bold text-[#0F172A]">Start New Term &amp; Carry Forward Balances</h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Sets the new term as current and automatically rolls over prior-term fee arrears and overpayments.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRolloverOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm font-medium text-slate-700">
+                Academic Year
+                <input
+                  type="number"
+                  min={2020}
+                  max={2100}
+                  required
+                  className={fieldClass}
+                  value={newTermYear}
+                  onChange={(e) => setNewTermYear(Number(e.target.value))}
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Term
+                <select
+                  className={fieldClass}
+                  value={newTermNum}
+                  onChange={(e) => setNewTermNum(Number(e.target.value) as 1 | 2 | 3)}
+                >
+                  <option value={1}>Term 1 (Opening Year)</option>
+                  <option value={2}>Term 2</option>
+                  <option value={3}>Term 3</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Opening Date
+                <input
+                  type="date"
+                  required
+                  className={fieldClass}
+                  value={newTermStart}
+                  onChange={(e) => setNewTermStart(e.target.value)}
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Closing Date
+                <input
+                  type="date"
+                  required
+                  className={fieldClass}
+                  value={newTermEnd}
+                  onChange={(e) => setNewTermEnd(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={autoRolloverInvoices}
+                onChange={(e) => setAutoRolloverInvoices(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#065F46] focus:ring-[#065F46]"
+              />
+              <span>
+                <strong>Auto-issue invoices &amp; carry forward balances now</strong> using configured grade fee structures (unpaid arrears and credit overpayments carry over automatically).
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={creatingTerm}
+                onClick={() => setRolloverOpen(false)}
+                className="rounded-xl border border-slate-300 bg-white/80 px-4 py-2 text-sm font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingTerm}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#065F46] px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {creatingTerm ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+                {creatingTerm ? 'Activating Term…' : 'Activate Term & Rollover'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

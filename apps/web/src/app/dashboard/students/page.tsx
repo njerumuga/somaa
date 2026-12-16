@@ -1,11 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Camera, CheckCircle2, Download, FileDown, LoaderCircle, Pencil, Plus, Printer, Search, Sparkles, Trash2, Upload, Users } from 'lucide-react';
+import { ArrowUpRight, Award, Camera, CheckCircle2, Download, FileCheck2, FileDown, LoaderCircle, Pencil, Plus, Printer, Search, Sparkles, Trash2, Upload, Users } from 'lucide-react';
 import type { LearnerRecord, SchoolStream, StaffRole } from '@somaa/shared';
 
 interface LearnerRow extends LearnerRecord {
+  nemis_upi?: string | null;
+  created_at?: string;
   stream: { grade_level: string; stream_name: string } | null;
+}
+
+interface StreamWithTeacher extends SchoolStream {
+  class_teacher_id?: string | null;
+}
+
+interface TeacherOption {
+  id: string;
+  full_name: string;
+  role: string;
 }
 
 interface ExtractedDraft {
@@ -22,9 +34,11 @@ interface ExtractedDraft {
 }
 
 interface WorkspaceData {
-  streams: SchoolStream[];
+  streams: StreamWithTeacher[];
   learners: LearnerRow[];
+  teachers?: TeacherOption[];
   role: StaffRole;
+  userId?: string;
 }
 
 const blankLearner = {
@@ -76,6 +90,19 @@ export default function StudentsPage() {
   const [streamFilter, setStreamFilter] = useState('');
   const [downloadingRosterId, setDownloadingRosterId] = useState('');
   const canManage = data.role !== 'teacher';
+  const promotableStreams = useMemo(
+    () => (canManage ? data.streams : data.streams.filter((s) => s.class_teacher_id === data.userId)),
+    [canManage, data.streams, data.userId],
+  );
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  const [promoteFromId, setPromoteFromId] = useState('');
+  const [promoteAction, setPromoteAction] = useState<'promote' | 'graduate'>('promote');
+  const [promoteToId, setPromoteToId] = useState('');
+  const [promoteSelectedIds, setPromoteSelectedIds] = useState<string[]>([]);
+  const [promoting, setPromoting] = useState(false);
+  const [assigningTeacherStreamId, setAssigningTeacherStreamId] = useState('');
+  const [leavingCertLearner, setLeavingCertLearner] = useState<LearnerRow | null>(null);
+  const [leavingRemarks, setLeavingRemarks] = useState('Good conduct, disciplined, and cooperative throughout their stay at the school.');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -385,6 +412,91 @@ export default function StudentsPage() {
     URL.revokeObjectURL(url);
   }
 
+  function openPromoteModal(defaultFromStreamId?: string) {
+    const initialFrom = defaultFromStreamId || promotableStreams[0]?.id || '';
+    setPromoteFromId(initialFrom);
+    setPromoteAction('promote');
+    const otherStream = data.streams.find((s) => s.id !== initialFrom);
+    setPromoteToId(otherStream?.id ?? '');
+    const activeIds = data.learners
+      .filter((l) => l.stream_id === initialFrom && l.status === 'active')
+      .map((l) => l.id);
+    setPromoteSelectedIds(activeIds);
+    setPromoteOpen(true);
+    setError('');
+  }
+
+  function handlePromoteSourceChange(newFromId: string) {
+    setPromoteFromId(newFromId);
+    const activeIds = data.learners
+      .filter((l) => l.stream_id === newFromId && l.status === 'active')
+      .map((l) => l.id);
+    setPromoteSelectedIds(activeIds);
+    if (promoteToId === newFromId) {
+      const alt = data.streams.find((s) => s.id !== newFromId);
+      setPromoteToId(alt?.id ?? '');
+    }
+  }
+
+  async function submitBulkPromotion() {
+    if (!promoteFromId || !promoteSelectedIds.length) return;
+    setPromoting(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/students/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fromStreamId: promoteFromId,
+          action: promoteAction,
+          toStreamId: promoteAction === 'promote' ? promoteToId : null,
+          learnerIds: promoteSelectedIds,
+          academicYear: new Date().getFullYear(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not complete class promotion.');
+      setPromoteOpen(false);
+      setNotice(
+        result.action === 'promote'
+          ? `${result.count} learner${result.count === 1 ? '' : 's'} promoted to ${result.targetLabel}.`
+          : `${result.count} learner${result.count === 1 ? '' : 's'} marked as Graduated / Alumni.`,
+      );
+      await loadData();
+    } catch (promoteErr: unknown) {
+      setError(promoteErr instanceof Error ? promoteErr.message : 'Could not complete class promotion.');
+    } finally {
+      setPromoting(false);
+    }
+  }
+
+  async function assignClassTeacher(stream: StreamWithTeacher, teacherId: string) {
+    setAssigningTeacherStreamId(stream.id);
+    setError('');
+    try {
+      const response = await fetch('/api/dashboard/students', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'update-stream',
+          id: stream.id,
+          grade_level: stream.grade_level,
+          stream_name: stream.stream_name,
+          class_teacher_id: teacherId || null,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not assign class teacher.');
+      setNotice(`Class teacher updated for ${stream.grade_level} · ${stream.stream_name}.`);
+      await loadData();
+    } catch (assignErr: unknown) {
+      setError(assignErr instanceof Error ? assignErr.message : 'Could not assign class teacher.');
+    } finally {
+      setAssigningTeacherStreamId('');
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -499,13 +611,42 @@ export default function StudentsPage() {
               <ul className="divide-y divide-slate-100">
                 {data.streams.map((stream) => (
                 <li key={stream.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-slate-700">{stream.grade_level}</span>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-800">{stream.grade_level}</span>
+                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
                       {stream.stream_name}
                     </span>
+                    {canManage ? (
+                      <select
+                        aria-label={`Class teacher for ${stream.grade_level} ${stream.stream_name}`}
+                        disabled={assigningTeacherStreamId === stream.id}
+                        value={stream.class_teacher_id ?? ''}
+                        onChange={(e) => void assignClassTeacher(stream, e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1 text-xs font-medium text-slate-700 outline-none focus:border-[#065F46]"
+                      >
+                        <option value="">No class teacher assigned</option>
+                        {(data.teachers ?? []).map((t) => (
+                          <option key={t.id} value={t.id}>
+                            Class Teacher: {t.full_name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : stream.class_teacher_id === data.userId ? (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                        Your Class
+                      </span>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {(canManage || stream.class_teacher_id === data.userId) && (
+                      <button
+                        type="button"
+                        onClick={() => openPromoteModal(stream.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] hover:bg-emerald-100"
+                      >
+                        <ArrowUpRight size={13} /> Promote
+                      </button>
+                    )}
                     {canManage && (
                       <button
                         type="button"
@@ -703,6 +844,13 @@ export default function StudentsPage() {
                   </div>
                   {canManage && (
                     <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setLeavingCertLearner(learner)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs font-bold text-slate-700 active:scale-95"
+                      >
+                        <FileCheck2 size={13} /> Leaving Cert
+                      </button>
                       {learner.status === 'active' && (
                         <button
                           type="button"
@@ -759,6 +907,13 @@ export default function StudentsPage() {
                     {canManage && (
                       <td className="whitespace-nowrap px-5 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setLeavingCertLearner(learner)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white/80 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <FileCheck2 size={12} /> Leaving Cert
+                          </button>
                           {learner.status === 'active' && (
                             <button
                               type="button"
@@ -1050,6 +1205,267 @@ export default function StudentsPage() {
                     : `Sync ${scannedDrafts.length} learner${scannedDrafts.length === 1 ? '' : 's'} to roster`}
                 </button>
               </div>
+            </div>
+          </section>
+        </div>
+      )}
+      {promoteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPromoteOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="promote-class-title"
+            className="glass-panel my-auto w-full max-w-2xl p-6"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-[#065F46]">
+                  <Award size={13} /> End-of-Year Rollover
+                </span>
+                <h2 id="promote-class-title" className="mt-2 text-xl font-bold text-[#0F172A]">
+                  Promote or Graduate Class
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Move learners to the next grade/stream or mark final-year candidates as Graduated / Alumni.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className="text-xs font-semibold text-slate-700">
+                1. Current Class / Stream
+                <select
+                  className={fieldClass}
+                  value={promoteFromId}
+                  onChange={(e) => handlePromoteSourceChange(e.target.value)}
+                >
+                  {promotableStreams.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.grade_level} · {s.stream_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-xs font-semibold text-slate-700">
+                2. Rollover Action
+                <select
+                  className={fieldClass}
+                  value={promoteAction}
+                  onChange={(e) => setPromoteAction(e.target.value as 'promote' | 'graduate')}
+                >
+                  <option value="promote">Promote to Next Stream</option>
+                  <option value="graduate">Graduate Cohort (Alumni)</option>
+                </select>
+              </label>
+
+              {promoteAction === 'promote' ? (
+                <label className="text-xs font-semibold text-slate-700">
+                  3. Destination Stream
+                  <select
+                    className={fieldClass}
+                    value={promoteToId}
+                    onChange={(e) => setPromoteToId(e.target.value)}
+                  >
+                    <option value="">Choose target stream</option>
+                    {data.streams
+                      .filter((s) => s.id !== promoteFromId)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.grade_level} · {s.stream_name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ) : (
+                <div className="flex items-end pb-2 text-xs font-medium text-amber-800">
+                  Graduated learners move to Alumni and free up active billing seats.
+                </div>
+              )}
+            </div>
+
+            {(() => {
+              const sourceLearners = data.learners.filter(
+                (l) => l.stream_id === promoteFromId && l.status === 'active',
+              );
+              const allChecked =
+                sourceLearners.length > 0 &&
+                sourceLearners.every((l) => promoteSelectedIds.includes(l.id));
+
+              return (
+                <div className="mt-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">
+                      {promoteSelectedIds.length} of {sourceLearners.length} learners selected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPromoteSelectedIds(allChecked ? [] : sourceLearners.map((l) => l.id))
+                      }
+                      className="font-semibold text-[#065F46] hover:underline"
+                    >
+                      {allChecked ? 'Unselect all' : 'Select all'}
+                    </button>
+                  </div>
+
+                  <div className="mt-2 max-h-60 divide-y divide-slate-200/70 overflow-y-auto rounded-xl border border-white/80 bg-white/75">
+                    {sourceLearners.length === 0 ? (
+                      <p className="p-6 text-center text-xs text-slate-500">
+                        No active learners in this stream.
+                      </p>
+                    ) : (
+                      sourceLearners.map((l) => {
+                        const checked = promoteSelectedIds.includes(l.id);
+                        return (
+                          <label
+                            key={l.id}
+                            className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-xs hover:bg-white"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setPromoteSelectedIds((prev) =>
+                                    checked ? prev.filter((id) => id !== l.id) : [...prev, l.id],
+                                  )
+                                }
+                                className="h-4 w-4 rounded border-slate-300 text-[#065F46] focus:ring-[#065F46]"
+                              />
+                              <span className="font-bold text-slate-800">
+                                {l.first_name} {l.last_name}
+                              </span>
+                            </div>
+                            <span className="font-mono text-slate-500">{l.admission_number}</span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-slate-200/70 pt-4">
+              <button
+                type="button"
+                disabled={promoting}
+                onClick={() => setPromoteOpen(false)}
+                className="rounded-xl border border-slate-300 bg-white/80 px-4 py-2.5 text-sm font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  promoting ||
+                  !promoteSelectedIds.length ||
+                  (promoteAction === 'promote' && !promoteToId)
+                }
+                onClick={() => void submitBulkPromotion()}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#065F46] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {promoting ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUpRight size={16} />}
+                {promoting
+                  ? 'Processing…'
+                  : promoteAction === 'promote'
+                    ? `Promote ${promoteSelectedIds.length} Learner${promoteSelectedIds.length === 1 ? '' : 's'}`
+                    : `Graduate ${promoteSelectedIds.length} Learner${promoteSelectedIds.length === 1 ? '' : 's'}`}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {leavingCertLearner && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setLeavingCertLearner(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            className="my-auto w-full max-w-2xl rounded-2xl border-2 border-slate-300 bg-white p-8 shadow-2xl print:border-slate-900 print:shadow-none"
+          >
+            <div className="border-b-2 border-[#065F46] pb-4 text-center">
+              <p className="text-xs font-bold uppercase tracking-widest text-[#D97706]">Republic of Kenya · Ministry of Education</p>
+              <h2 className="mt-1 text-2xl font-extrabold uppercase tracking-wide text-[#0F172A]">
+                School Leaving &amp; Transfer Certificate
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">Issued on {new Date().toLocaleDateString('en-KE')}</p>
+            </div>
+
+            <div className="mt-6 space-y-3 text-sm leading-relaxed text-slate-800">
+              <p>
+                This is to certify that{' '}
+                <strong className="uppercase underline">
+                  {leavingCertLearner.first_name} {leavingCertLearner.last_name}
+                </strong>{' '}
+                (Admission No. <strong className="font-mono">{leavingCertLearner.admission_number}</strong>
+                {leavingCertLearner.nemis_upi ? `, NEMIS/UPI: ${leavingCertLearner.nemis_upi}` : ''}) was a bona fide learner at this institution.
+              </p>
+              <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+                <div>
+                  <span className="text-xs font-semibold uppercase text-slate-500">Last Class / Stream</span>
+                  <p className="font-bold text-slate-900">
+                    {leavingCertLearner.stream
+                      ? `${leavingCertLearner.stream.grade_level} · ${leavingCertLearner.stream.stream_name}`
+                      : '—'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs font-semibold uppercase text-slate-500">Enrollment Status</span>
+                  <p className="font-bold capitalize text-slate-900">{leavingCertLearner.status}</p>
+                </div>
+              </div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 print:hidden">
+                Conduct &amp; Character Remarks (editable before printing)
+                <textarea
+                  rows={2}
+                  className={fieldClass}
+                  value={leavingRemarks}
+                  onChange={(e) => setLeavingRemarks(e.target.value)}
+                />
+              </label>
+              <p className="hidden print:block">
+                <strong>Conduct &amp; Character:</strong> {leavingRemarks}
+              </p>
+            </div>
+
+            <div className="mt-12 grid grid-cols-2 gap-10 text-center text-xs text-slate-700">
+              <div>
+                <div className="h-8 border-b border-slate-500" />
+                <p className="mt-2 font-bold">Head Teacher / Principal Signature &amp; Stamp</p>
+              </div>
+              <div>
+                <div className="h-8 border-b border-slate-500" />
+                <p className="mt-2 font-bold">Date</p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4 print:hidden">
+              <button
+                type="button"
+                onClick={() => setLeavingCertLearner(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#065F46] px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+              >
+                <Printer size={16} /> Print / Save PDF
+              </button>
             </div>
           </section>
         </div>

@@ -59,6 +59,7 @@ const updateStreamSchema = z.object({
   id: z.string().uuid(),
   grade_level: z.string().trim().min(1).max(80),
   stream_name: z.string().trim().min(1).max(80),
+  class_teacher_id: z.string().uuid().nullable().optional(),
 });
 
 const learnerSchema = z.object({
@@ -85,21 +86,28 @@ export async function GET() {
   }
 
   const supabase = createSupabaseAdminClient();
-  const [streamsResult, learnersResult] = await Promise.all([
+  const [streamsResult, learnersResult, teachersResult] = await Promise.all([
     supabase
       .from('streams')
-      .select('id, school_id, grade_level, stream_name')
+      .select('id, school_id, grade_level, stream_name, class_teacher_id')
       .eq('school_id', staff.schoolId)
       .order('grade_level')
       .order('stream_name'),
     supabase
       .from('learners')
       .select(
-        'id, school_id, admission_number, first_name, last_name, gender, stream_id, guardian_id, boarding_status, status, stream:streams(grade_level, stream_name)',
+        'id, school_id, admission_number, nemis_upi, first_name, last_name, gender, stream_id, guardian_id, boarding_status, status, created_at, stream:streams(grade_level, stream_name)',
       )
       .eq('school_id', staff.schoolId)
       .order('admission_number')
       .range(0, 4999),
+    supabase
+      .from('staff_profiles')
+      .select('id, full_name, role')
+      .eq('school_id', staff.schoolId)
+      .eq('is_active', true)
+      .in('role', ['teacher', 'principal', 'admin'])
+      .order('full_name'),
   ]);
 
   if (streamsResult.error || learnersResult.error) {
@@ -113,7 +121,9 @@ export async function GET() {
   return NextResponse.json({
     streams: streamsResult.data,
     learners: learnersResult.data,
+    teachers: teachersResult.data ?? [],
     role: staff.role,
+    userId: staff.userId,
   });
 }
 
@@ -311,10 +321,11 @@ export async function PATCH(request: Request) {
     .update({
       grade_level: normalizedGrade,
       stream_name: normalizedStream,
+      ...(parsed.data.class_teacher_id !== undefined ? { class_teacher_id: parsed.data.class_teacher_id } : {}),
     })
     .eq('school_id', staff.schoolId)
     .eq('id', parsed.data.id)
-    .select('id, school_id, grade_level, stream_name')
+    .select('id, school_id, grade_level, stream_name, class_teacher_id')
     .single();
 
   if (error || !data) {
