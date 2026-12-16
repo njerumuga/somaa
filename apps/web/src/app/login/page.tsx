@@ -350,8 +350,8 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
-      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9">
+    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+      <section className="glass-panel w-full max-w-md p-6 sm:p-9">
         <Link href="/" className="text-xl font-extrabold tracking-tight text-[#0F172A]">
           Somaa<span className="text-[#065F46]">.co.ke</span>
         </Link>

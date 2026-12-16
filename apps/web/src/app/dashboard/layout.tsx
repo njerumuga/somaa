@@ -30,9 +30,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:flex">
+    <div className="min-h-screen lg:flex">
       <DashboardSidebar schoolName={school.name} role={staff.role} />
-      <main className="min-w-0 flex-1 px-4 py-5 sm:px-8 sm:py-8 lg:p-10">
+      <main className="min-w-0 flex-1 px-4 pb-24 pt-5 sm:px-8 sm:pt-8 lg:p-10">
         <SubscriptionAccess
           tier={school.subscription_tier}
           status={school.subscription_status}

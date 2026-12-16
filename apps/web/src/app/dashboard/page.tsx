@@ -55,7 +55,7 @@ export default async function DashboardPage() {
       </p>
 
       {(role === 'admin' || role === 'principal' || !role) && (
-        <section className="mt-8 rounded-2xl bg-[#0F172A] p-6 text-white sm:flex sm:items-center sm:justify-between sm:p-8">
+        <section className="mt-7 rounded-2xl border border-white/15 bg-gradient-to-br from-[#0F172A] via-slate-900 to-[#065F46] p-6 text-white shadow-xl shadow-slate-900/10 sm:flex sm:items-center sm:justify-between sm:p-8">
           <div>
             <p className="text-sm font-semibold text-emerald-300">NEXT STEP</p>
             <h2 className="mt-2 text-xl font-bold">Make your school website your own</h2>
@@ -77,7 +77,7 @@ export default async function DashboardPage() {
           <Link
             key={title}
             href={href}
-            className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-emerald-300 hover:shadow-sm"
+            className="glass-card group p-5 transition hover:-translate-y-0.5 hover:border-emerald-300/80 hover:bg-white/90 active:scale-[0.99]"
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-[#065F46]">
               <Icon size={20} />
