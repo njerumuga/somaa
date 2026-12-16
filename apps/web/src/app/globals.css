@@ -9,11 +9,12 @@
   }
 
   body {
-    background-color: #f3f7f5;
+    background-color: #eef4f1;
     background-image:
-      radial-gradient(at 0% 0%, rgba(6, 95, 70, 0.11) 0px, transparent 48%),
-      radial-gradient(at 100% 8%, rgba(217, 119, 6, 0.09) 0px, transparent 42%),
-      radial-gradient(at 85% 92%, rgba(6, 95, 70, 0.08) 0px, transparent 46%);
+      radial-gradient(at 0% 0%, rgba(6, 95, 70, 0.18) 0px, transparent 45%),
+      radial-gradient(at 92% 4%, rgba(217, 119, 6, 0.14) 0px, transparent 40%),
+      radial-gradient(at 50% 48%, rgba(16, 185, 129, 0.08) 0px, transparent 55%),
+      radial-gradient(at 90% 95%, rgba(6, 95, 70, 0.14) 0px, transparent 45%);
     background-attachment: fixed;
     color: #0f172a;
   }
@@ -21,17 +22,22 @@
 
 @layer components {
   .glass-card {
-    @apply rounded-2xl border border-white/80 bg-white/75 backdrop-blur-xl shadow-[0_8px_30px_rgba(15,23,42,0.05)];
+    @apply rounded-2xl border border-white/90 bg-white/70 backdrop-blur-2xl shadow-[0_8px_32px_rgba(6,95,70,0.06),inset_0_1px_0_rgba(255,255,255,0.9)];
+    transform: translateZ(0);
+  }
+
+  .glass-card-interactive {
+    @apply rounded-2xl border border-white/90 bg-white/70 backdrop-blur-2xl shadow-[0_8px_32px_rgba(6,95,70,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/80 hover:bg-white/90 hover:shadow-[0_14px_38px_rgba(6,95,70,0.11)] active:scale-[0.985];
     transform: translateZ(0);
   }
 
   .glass-panel {
-    @apply rounded-2xl border border-white/80 bg-white/80 backdrop-blur-2xl shadow-[0_12px_40px_rgba(15,23,42,0.07)];
+    @apply rounded-3xl border border-white/90 bg-white/80 backdrop-blur-2xl shadow-[0_16px_48px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)];
     transform: translateZ(0);
   }
 
   .glass-bar {
-    @apply border-white/75 bg-white/80 backdrop-blur-xl shadow-[0_4px_24px_rgba(15,23,42,0.05)];
+    @apply border-white/80 bg-white/75 backdrop-blur-2xl shadow-[0_4px_24px_rgba(15,23,42,0.05),inset_0_-1px_0_rgba(255,255,255,0.7)];
     transform: translateZ(0);
   }
 
