@@ -56,7 +56,7 @@ const emptyForm: RouteForm = {
 };
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 function formatPing(value: string) {
   return new Intl.DateTimeFormat('en-KE', {
@@ -262,7 +262,7 @@ export default function TransportPage() {
       {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
       {(
-        <form onSubmit={createRoute} className="mt-6 grid gap-4 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-2 xl:grid-cols-3">
+        <form onSubmit={createRoute} className="mt-6 grid gap-4 glass-card p-5 md:grid-cols-2 xl:grid-cols-3">
           <div className="md:col-span-2 xl:col-span-3">
             <h2 className="font-bold text-[#0F172A]">{data?.role === 'driver' ? 'Register your bus route' : 'Add a bus route'}</h2>
           </div>
@@ -287,7 +287,7 @@ export default function TransportPage() {
           <h2 className="text-xl font-bold text-[#0F172A]">School routes</h2>
         </div>
         {!data?.routes.length ? (
-          <p className="mt-4 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No bus routes have been set up.</p>
+          <p className="mt-4 glass-card p-8 text-center text-sm text-slate-500">No bus routes have been set up.</p>
         ) : (
           <div className="mt-4 grid gap-4 xl:grid-cols-2">
             {data.routes.map((route) => (

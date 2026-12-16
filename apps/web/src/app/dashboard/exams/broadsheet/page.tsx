@@ -45,7 +45,7 @@ interface BroadsheetRow extends Learner {
 }
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 function csvCell(value: string | number | null | undefined): string {
   const text = value === null || value === undefined ? '' : String(value);
@@ -272,7 +272,7 @@ export default function BroadsheetPage() {
 
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-      <section className="broadsheet-controls mt-6 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="broadsheet-controls mt-6 glass-card p-5">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <label className="text-sm font-medium text-slate-700">
             Term
@@ -326,14 +326,14 @@ export default function BroadsheetPage() {
           { label: 'Lowest Mean Score', value: formatScore(summary.lowest) },
           { label: 'CBC Level Distribution', value: `EE ${summary.distribution.EE} · ME ${summary.distribution.ME} · AE ${summary.distribution.AE} · BE ${summary.distribution.BE}` },
         ].map((stat) => (
-          <article key={stat.label} className="rounded-xl border border-slate-200 bg-white p-4">
+          <article key={stat.label} className="glass-card p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{stat.label}</p>
             <p className="mt-2 text-xl font-bold text-[#0F172A]">{stat.value}</p>
           </article>
         ))}
       </section>
 
-      <section className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="mt-5 glass-card overflow-hidden">
         <div className="broadsheet-controls flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
           <div>
             <h2 className="font-bold text-[#0F172A]">Learner results</h2>

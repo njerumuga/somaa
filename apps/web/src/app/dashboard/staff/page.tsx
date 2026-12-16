@@ -22,7 +22,7 @@ interface SchoolNotice {
 }
 
 const inputClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46]';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46]';
 
 export default function StaffPage() {
   const [members, setMembers] = useState<StaffMember[]>([]);
@@ -185,7 +185,7 @@ export default function StaffPage() {
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-6 glass-card p-5">
         <h2 className="font-bold text-[#0F172A]">Invite a staff member</h2>
         <form onSubmit={inviteStaff} className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <label className="text-sm font-medium text-slate-700">Full name
@@ -216,7 +216,7 @@ export default function StaffPage() {
         </form>
       </section>
 
-      <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="mt-6 glass-card overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-4">
           <h2 className="font-bold text-[#0F172A]">School staff</h2>
         </div>
@@ -229,7 +229,7 @@ export default function StaffPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-white/60 text-xs uppercase tracking-wide text-slate-500">
                 <tr><th className="px-5 py-3">Staff member</th><th className="px-5 py-3">Phone</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Invite</th><th className="px-5 py-3 text-right">Action</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -294,7 +294,7 @@ export default function StaffPage() {
         )}
       </section>
 
-      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-6 glass-card p-5">
         <h2 className="font-bold text-[#0F172A]">School notices</h2>
         <p className="mt-1 text-sm text-slate-600">Published notices appear in the read-only student portal.</p>
         <form onSubmit={createNotice} className="mt-4 grid gap-3">

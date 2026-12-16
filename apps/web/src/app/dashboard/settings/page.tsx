@@ -25,7 +25,7 @@ interface GatewaySettings {
 }
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 const emptySettings: GatewaySettings = {
   mpesa_collection_mode: 'managed',
@@ -179,7 +179,7 @@ export default function SettingsPage() {
         </div>
       ) : (
         <form onSubmit={saveSettings} className="mt-7 space-y-6">
-          <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <section className="glass-card p-5 sm:p-6">
             <h2 className="text-lg font-bold text-[#0F172A]">1. How do you want to collect M-Pesa fees?</h2>
             <p className="mt-1 text-sm text-slate-500">Pick the setup that matches your school—no Safaricom developer portal needed unless you already have API keys.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -212,7 +212,7 @@ export default function SettingsPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <section className="glass-card p-5 sm:p-6">
             <h2 className="text-lg font-bold text-[#0F172A]">
               2. School Bank Account {settings.mpesa_collection_mode === 'managed' ? '(Settlement Destination)' : '(Parent Instructions)'}
             </h2>
@@ -246,7 +246,7 @@ export default function SettingsPage() {
           </section>
 
           {settings.mpesa_collection_mode === 'custom_daraja' && (
-            <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <section className="glass-card p-5 sm:p-6">
               <h2 className="text-lg font-bold text-[#0F172A]">3. Safaricom Daraja API Credentials</h2>
               <p className="mt-1 text-sm text-slate-500">Credentials are scoped to this school and never sent to the browser’s public configuration.</p>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -302,7 +302,7 @@ export default function SettingsPage() {
             </section>
           )}
 
-          <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <section className="glass-card p-5 sm:p-6">
             <h2 className="text-lg font-bold text-[#0F172A]">Africa&apos;s Talking SMS <span className="text-sm font-normal text-slate-500">(optional)</span></h2>
             <p className="mt-1 text-sm text-slate-500">Configure custom SMS receipts and fee arrears reminders, or leave blank to use Somaa’s default SMS sender.</p>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">

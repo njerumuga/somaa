@@ -104,7 +104,7 @@ const emptyContract: ContractForm = {
 };
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 function kes(value: number) {
   return new Intl.NumberFormat('en-KE', {
@@ -324,7 +324,7 @@ export default function PayrollPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+        <div className="inline-flex glass-card p-1 shadow-sm">
           <button
             type="button"
             onClick={() => setPayrollMode('simple_mpesa')}
@@ -363,7 +363,7 @@ export default function PayrollPage() {
       {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="print:hidden mt-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="print:hidden mt-6 glass-card p-5 sm:p-6">
         <h2 className="font-bold text-[#0F172A]">Staff salary contracts</h2>
         <p className="mt-1 text-sm text-slate-500">Set each staff member&apos;s monthly pay and M-Pesa payout number.</p>
         <form onSubmit={saveContract} className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -440,7 +440,7 @@ export default function PayrollPage() {
         )}
       </section>
 
-      <form onSubmit={generateRun} className="print:hidden mt-6 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-end">
+      <form onSubmit={generateRun} className="print:hidden mt-6 flex flex-col gap-4 glass-card p-5 sm:flex-row sm:items-end">
         <div className="flex-1">
           <h2 className="font-bold text-[#0F172A]">Generate monthly run</h2>
           <p className="mt-1 text-sm text-slate-500">
@@ -473,7 +473,7 @@ export default function PayrollPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <select className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm" value={selectedRunId} onChange={(event) => setSelectedRunId(event.target.value)}>
+            <select className="glass-input" value={selectedRunId} onChange={(event) => setSelectedRunId(event.target.value)}>
               <option value="">Select payroll run</option>
               {data.runs.map((run) => (
                 <option key={run.id} value={run.id}>
@@ -513,7 +513,7 @@ export default function PayrollPage() {
         </div>
 
         {!selectedRun ? (
-          <p className="mt-4 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No payroll run selected.</p>
+          <p className="mt-4 glass-card p-8 text-center text-sm text-slate-500">No payroll run selected.</p>
         ) : selectedRun.items.length ? (
           <div className="mt-4 grid gap-4 xl:grid-cols-2">
             {selectedRun.items.map((item) => {
@@ -521,7 +521,7 @@ export default function PayrollPage() {
                 selectedRun.payroll_mode === 'simple_mpesa' ||
                 (Number(item.paye) === 0 && Number(item.nssf) === 0 && Number(item.shif) === 0);
               return (
-                <article key={item.id} className="payroll-slip rounded-xl border border-slate-200 bg-white p-5 print:break-inside-avoid print:border-slate-400">
+                <article key={item.id} className="payroll-slip glass-card p-5 print:break-inside-avoid print:border-slate-400">
                   <header className="flex items-start justify-between border-b border-slate-200 pb-4">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wide text-[#065F46]">
@@ -579,7 +579,7 @@ export default function PayrollPage() {
             })}
           </div>
         ) : (
-          <p className="mt-4 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">This run has no payroll items.</p>
+          <p className="mt-4 glass-card p-8 text-center text-sm text-slate-500">This run has no payroll items.</p>
         )}
       </section>
     </div>

@@ -29,7 +29,7 @@ interface GateData {
 }
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat('en-KE', {
@@ -137,7 +137,7 @@ export default function GatePage() {
 
       <div className="mt-7 grid gap-6 xl:grid-cols-2">
         {data?.role !== 'gate' && (
-          <form onSubmit={generateCode} className="h-fit rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <form onSubmit={generateCode} className="h-fit glass-card p-5 sm:p-6">
             <h2 className="font-bold text-[#0F172A]">Issue a pickup OTP</h2>
             <p className="mt-1 text-sm text-slate-500">The OTP is sent only to the learner&apos;s registered guardian phone.</p>
             <label className="mt-4 block text-sm font-medium text-slate-700">
@@ -182,13 +182,13 @@ export default function GatePage() {
         </form>
       </div>
 
-      <section className="mt-7 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="mt-7 glass-card overflow-hidden">
         <div className="border-b border-slate-200 p-5">
           <h2 className="font-bold text-[#0F172A]">Recent pickup audit log</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <thead className="bg-white/60 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Learner</th>
                 <th className="px-5 py-3">Authorized collector</th>

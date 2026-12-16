@@ -85,7 +85,7 @@ interface ReceiptInvoice {
 }
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 function formatKes(amount: number | string) {
   return new Intl.NumberFormat('en-KE', {
@@ -537,7 +537,7 @@ export default function FeesPage() {
           <LoaderCircle size={18} className="animate-spin" /> Loading fee ledger…
         </div>
       ) : !workspace?.term ? (
-        <div className="mt-7 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+        <div className="mt-7 glass-card p-8 text-center text-sm text-slate-600">
           No active term is configured. Add the current academic term before creating fee invoices.
         </div>
       ) : (
@@ -548,14 +548,14 @@ export default function FeesPage() {
               { label: 'Total received', value: totals.paid },
               { label: 'Outstanding balance', value: totals.balance },
             ].map((item) => (
-              <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-5">
+              <div key={item.label} className="glass-card p-5">
                 <p className="text-sm font-medium text-slate-500">{item.label}</p>
                 <p className="mt-2 text-2xl font-bold text-[#0F172A]">{formatKes(item.value)}</p>
               </div>
             ))}
           </div>
 
-          <section className="mt-7 rounded-xl border border-slate-200 bg-white p-5">
+          <section className="mt-7 glass-card p-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 className="font-bold text-[#0F172A]">Termly fee structures</h2>
@@ -638,7 +638,7 @@ export default function FeesPage() {
             )}
           </section>
 
-          <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <section className="mt-6 glass-card overflow-hidden">
             <div className="border-b border-slate-200 p-5">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
@@ -718,7 +718,7 @@ export default function FeesPage() {
             {statementRows.length ? (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <thead className="bg-white/60 text-xs uppercase text-slate-500">
                     <tr>
                       <th className="px-4 py-3">
                         <input
@@ -783,7 +783,7 @@ export default function FeesPage() {
             )}
           </section>
 
-          <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <section className="mt-6 glass-card overflow-hidden">
             <div className="flex flex-col gap-4 border-b border-slate-200 p-5 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h2 className="font-bold text-[#0F172A]">Learner invoices</h2>
@@ -823,12 +823,12 @@ export default function FeesPage() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search learner or admission number"
-                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                className="block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
               />
               <select
                 value={streamFilter}
                 onChange={(event) => setStreamFilter(event.target.value)}
-                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
+                className="block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100"
               >
                 <option value="">All streams</option>
                 {workspace.streams.map((stream) => (
@@ -842,7 +842,7 @@ export default function FeesPage() {
             {invoices.length ? (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="bg-white/60 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Learner</th>
                       <th className="px-5 py-3">Stream</th>
@@ -907,7 +907,7 @@ export default function FeesPage() {
             )}
           </section>
 
-          <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <section className="mt-6 glass-card overflow-hidden">
             <div className="border-b border-slate-200 p-5">
               <h2 className="font-bold text-[#0F172A]">Payment receipts</h2>
               <p className="mt-1 text-sm text-slate-500">Manual receipts and references recorded against this term&apos;s invoices.</p>
@@ -915,7 +915,7 @@ export default function FeesPage() {
             {workspace.payments.length ? (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="bg-white/60 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Reference</th>
                       <th className="px-5 py-3">Learner</th>

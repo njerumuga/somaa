@@ -31,7 +31,7 @@ interface GroupData {
 }
 
 const fieldClass =
-  'mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
+  'mt-1.5 block w-full glass-input outline-none focus:border-[#065F46] focus:ring-2 focus:ring-emerald-100';
 
 function kes(value: string | number) {
   return new Intl.NumberFormat('en-KE', {
@@ -159,7 +159,7 @@ export default function CampusGroupPage() {
       )}
 
       {!data.group ? (
-        <form onSubmit={createGroup} className="mt-7 max-w-xl rounded-xl border border-slate-200 bg-white p-5">
+        <form onSubmit={createGroup} className="mt-7 max-w-xl glass-card p-5">
           <h2 className="font-bold text-[#0F172A]">Create your campus group</h2>
           <label className="mt-4 block text-sm font-medium text-slate-700">
             Group name
@@ -187,7 +187,7 @@ export default function CampusGroupPage() {
             </div>
           </section>
 
-          <form onSubmit={inviteCampus} className="mt-6 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-end">
+          <form onSubmit={inviteCampus} className="mt-6 flex flex-col gap-3 glass-card p-5 sm:flex-row sm:items-end">
             <label className="flex-1 text-sm font-medium text-slate-700">
               Invite an Enterprise campus by school slug
               <input className={fieldClass} required maxLength={80} value={campusSlug} onChange={(event) => setCampusSlug(event.target.value)} placeholder="e.g. lakeside-academy" />
@@ -208,13 +208,13 @@ export default function CampusGroupPage() {
             </section>
           )}
 
-          <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <section className="mt-6 glass-card overflow-hidden">
             <div className="border-b border-slate-200 p-5">
               <h2 className="font-bold text-[#0F172A]">Approved campuses</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="bg-white/60 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-5 py-3">Campus</th>
                     <th className="px-5 py-3">Active learners</th>

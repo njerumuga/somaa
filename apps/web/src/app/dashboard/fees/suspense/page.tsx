@@ -177,7 +177,7 @@ export default function MpesaSuspensePage() {
                 </div>
                 <div className="flex w-full shrink-0 flex-col gap-2 xl:max-w-xl xl:flex-row">
                   <select
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#065F46]"
+                    className="min-w-0 flex-1 glass-input outline-none focus:border-[#065F46]"
                     aria-label={`Invoice for M-Pesa payment ${payment.trans_id}`}
                     value={selectedInvoices[payment.id] ?? ''}
                     onChange={(event) => setSelectedInvoices((current) => ({ ...current, [payment.id]: event.target.value }))}
