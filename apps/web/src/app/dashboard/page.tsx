@@ -123,7 +123,7 @@ export default async function DashboardPage() {
         />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200/80 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#065F46] shadow-2xs">
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200/80 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#065F46] shadow-sm">
               <Sparkles size={13} className="text-[#D97706]" />
               {school?.name ?? 'School Workspace'}
             </div>
@@ -205,7 +205,7 @@ export default async function DashboardPage() {
             <Link key={title} href={href} className="glass-card-interactive group p-5">
               <div className="flex items-start justify-between gap-3">
                 <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-2xl border border-white/80 shadow-2xs transition group-hover:scale-105 ${
+                  className={`flex h-11 w-11 items-center justify-center rounded-2xl border border-white/80 shadow-sm transition group-hover:scale-105 ${
                     accent === 'amber'
                       ? 'bg-amber-500/12 text-[#D97706]'
                       : 'bg-emerald-500/12 text-[#065F46]'

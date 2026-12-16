@@ -185,7 +185,7 @@ export function DashboardSidebar({ schoolName, role }: { schoolName: string; rol
           onClick={() => setMobileOpen(true)}
           aria-label="Open navigation menu"
           aria-expanded={mobileOpen}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/80 bg-white/80 px-3 py-2 text-xs font-semibold text-slate-800 shadow-2xs backdrop-blur-md transition active:scale-95"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/80 bg-white/80 px-3 py-2 text-xs font-semibold text-slate-800 shadow-sm backdrop-blur-md transition active:scale-95"
         >
           <Menu size={16} className="text-[#065F46]" />
           <span>All Modules</span>

@@ -39,7 +39,7 @@ export default function SomaaLandingPage() {
       </header>
 
       <section className="mx-auto w-full max-w-5xl px-4 py-12 text-center sm:px-6 sm:py-20">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/75 px-3.5 py-1.5 text-xs font-semibold text-[#065F46] shadow-2xs backdrop-blur-md">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/75 px-3.5 py-1.5 text-xs font-semibold text-[#065F46] shadow-sm backdrop-blur-md">
           <Sparkles size={14} className="text-[#D97706]" />
           Built for Kenyan Primary, Junior &amp; Secondary Schools
         </span>
