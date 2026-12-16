@@ -373,7 +373,7 @@ export default function AttendancePage() {
       {error && <p role="alert" className="attendance-daily mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="attendance-daily mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="attendance-daily mt-7 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="attendance-daily mt-7 glass-card p-5">
         <div className="grid gap-4 md:grid-cols-2">
           <label className="text-sm font-medium text-slate-700">
             Attendance date
@@ -397,7 +397,7 @@ export default function AttendancePage() {
         </div>
       </section>
 
-      <section className="attendance-daily mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="attendance-daily mt-6 overflow-hidden glass-card">
         <div className="flex items-center gap-3 border-b border-slate-200 p-5">
           <CalendarDays className="text-[#065F46]" size={20} />
           <div>
@@ -412,8 +412,60 @@ export default function AttendancePage() {
         ) : learners.length === 0 ? (
           <p className="p-10 text-center text-sm text-slate-500">No cached learners are available for this stream.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+          <>
+            {/* Mobile one-tap roll-call cards */}
+            <div className="divide-y divide-slate-200/60 md:hidden">
+              {learners.map((learner) => {
+                const current = statuses[learner.id] ?? '';
+                return (
+                  <div key={learner.id} className="space-y-2.5 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#0F172A]">{learner.first_name} {learner.last_name}</p>
+                        <p className="font-mono text-xs text-slate-500">{learner.admission_number}</p>
+                      </div>
+                      {current && (
+                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                          current === 'present'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : current === 'late'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-red-100 text-red-800'
+                        }`}>
+                          {current}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ['present', 'Present', 'bg-[#065F46] text-white border-[#065F46]'],
+                          ['absent', 'Absent', 'bg-red-600 text-white border-red-600'],
+                          ['late', 'Late', 'bg-[#D97706] text-white border-[#D97706]'],
+                        ] as const
+                      ).map(([value, label, activeStyle]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => void markAttendance(learner.id, current === value ? '' : value)}
+                          className={`rounded-xl border py-2 text-xs font-bold transition active:scale-95 ${
+                            current === value
+                              ? activeStyle
+                              : 'border-white/80 bg-white/75 text-slate-700 hover:bg-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop roll-call table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th scope="col" className="px-5 py-3">Admission no.</th>
@@ -444,10 +496,11 @@ export default function AttendancePage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
-      <section className="monthly-register mt-7 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="monthly-register mt-7 overflow-hidden glass-card">
         <div className="register-controls flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 p-5">
           <div>
             <p className="text-sm font-semibold text-[#D97706]">ATTENDANCE REPORT</p>
@@ -477,7 +530,28 @@ export default function AttendancePage() {
               <h3 className="text-lg font-bold uppercase text-[#0F172A]">{monthlyData.school.name}</h3>
               <p className="mt-1 text-sm font-semibold">{monthlyData.stream.grade_level} · {monthlyData.stream.stream_name} · Attendance Register · {month}</p>
             </header>
-            <div className="overflow-x-auto">
+            <div className="space-y-2.5 md:hidden print:hidden">
+              {monthlyRows.map((row) => (
+                <div key={row.id} className={`rounded-2xl border p-3.5 ${row.flagged ? 'border-red-200 bg-red-50/70' : 'border-white/80 bg-white/70'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#0F172A]">{row.first_name} {row.last_name}</p>
+                      <p className="font-mono text-xs text-slate-500">{row.admission_number}</p>
+                    </div>
+                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold text-[#065F46]">
+                      {row.daysRecorded ? `${row.attendancePercent}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <span className="rounded-lg bg-white/80 px-2 py-0.5 font-semibold text-emerald-800">Present: {row.present}</span>
+                    <span className="rounded-lg bg-white/80 px-2 py-0.5 font-semibold text-red-700">Absent: {row.absent}</span>
+                    <span className="rounded-lg bg-white/80 px-2 py-0.5 font-semibold text-amber-800">Late: {row.late}</span>
+                    {row.flagged && <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">3+ absences</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block print:block">
               <table className="attendance-register-table min-w-full border-collapse text-left text-xs sm:text-sm">
                 <thead className="bg-slate-100 text-slate-700"><tr>
                   {['Admission No.', 'Learner Name', 'Days Present', 'Days Absent', 'Late', 'Days Recorded', 'Attendance %', 'Flag'].map((heading) => <th key={heading} className="whitespace-nowrap border border-slate-300 px-2 py-2">{heading}</th>)}

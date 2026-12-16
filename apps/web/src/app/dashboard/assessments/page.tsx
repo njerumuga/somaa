@@ -372,7 +372,7 @@ export default function AssessmentsPage() {
           {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
           {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-          <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+          <section className="mt-6 glass-card p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="font-bold text-[#0F172A]">Generate from teacher notes</h2><p className="mt-1 text-sm text-slate-500">Upload .txt, .md, .pdf, or .docx, paste notes, or provide CBC topics. Files are limited to 5 MB.</p></div>
               <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">{monthlyUsage === null ? 'Monthly cap: 100 per school' : `${monthlyUsage} / 100 generations this month`}</span>
@@ -411,7 +411,7 @@ export default function AssessmentsPage() {
           </section>
 
           {editorOpen && (
-            <form onSubmit={saveAssessment} className="mt-6 space-y-5 rounded-xl border border-emerald-200 bg-white p-5">
+            <form onSubmit={saveAssessment} className="mt-6 space-y-5 glass-panel border-emerald-200/80 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="font-bold text-[#0F172A]">{editingId ? 'Edit assessment' : 'Review and edit assessment'}</h2><p className="mt-1 text-xs text-slate-500">Check all generated content and marks before publishing.</p></div>
                 <button type="button" onClick={resetEditor} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Close editor</button>
@@ -476,7 +476,7 @@ export default function AssessmentsPage() {
             </form>
           )}
 
-          <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+          <section className="mt-6 glass-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold text-[#0F172A]">Saved Assessments</h2><p className="mt-1 text-xs text-slate-500">Drafts are staff-only. Published resources appear in linked family portals.</p></div><input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search assessments" /></div>
             {loading ? <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500"><LoaderCircle size={18} className="animate-spin" /> Loading assessments…</div> : !filteredAssessments.length ? <p className="py-10 text-center text-sm text-slate-500">No assessments match this search.</p> : (
               <div className="mt-4 space-y-3">

@@ -447,20 +447,24 @@ export default function LessonPlansPage() {
           {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
           {notice && <p role="status" className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-          <div className="mt-6 flex gap-2 overflow-x-auto border-b border-slate-200">
+          <div className="glass-card mt-6 inline-flex max-w-full gap-1.5 overflow-x-auto p-1.5">
             {tabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold ${tab === item.id ? 'border-[#065F46] text-[#065F46]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+                  tab === item.id
+                    ? 'bg-gradient-to-r from-[#065F46] to-emerald-700 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-white/70 hover:text-[#0F172A]'
+                }`}
               >
                 {item.label}
               </button>
             ))}
           </div>
 
-          <section className="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="mt-5 grid gap-3 glass-card p-4 sm:grid-cols-2 xl:grid-cols-4">
             <label className="text-sm font-medium text-slate-700">Filter grade
               <select className={fieldClass} value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value)}>
                 <option value="">All grades</option>
@@ -487,7 +491,7 @@ export default function LessonPlansPage() {
                 <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
                   event.preventDefault();
                   void submitRecord('lesson_plan', lessonId, lessonForm);
-                }} className="rounded-xl border border-slate-200 bg-white p-5">
+                }} className="glass-card p-5">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <h2 className="font-bold text-[#0F172A]">{lessonId ? 'Edit CBC lesson plan' : 'Create CBC lesson plan'}</h2>
@@ -554,7 +558,7 @@ export default function LessonPlansPage() {
                 <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
                   event.preventDefault();
                   void submitRecord('scheme', schemeId, schemeForm);
-                }} className="rounded-xl border border-slate-200 bg-white p-5">
+                }} className="glass-card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div><h2 className="font-bold text-[#0F172A]">{schemeId ? 'Edit Scheme of Work' : 'Create Termly Scheme of Work'}</h2><p className="mt-1 text-xs text-slate-500">Plan teaching and assessment across Weeks 1–13.</p></div>
                     <div className="flex gap-2">
@@ -610,7 +614,7 @@ export default function LessonPlansPage() {
                 <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
                   event.preventDefault();
                   void submitRecord('record', recordId, recordForm);
-                }} className="rounded-xl border border-slate-200 bg-white p-5">
+                }} className="glass-card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold text-[#0F172A]">{recordId ? 'Edit weekly record' : 'Record Work Covered'}</h2><p className="mt-1 text-xs text-slate-500">Keep a week-by-week teaching record for term-end review and sign-off.</p></div>
                     <div className="flex gap-2"><button type="button" onClick={() => exportRecordsCsv(filteredRecords)} className="action-button"><Download size={14} /> Export CSV</button><button type="button" onClick={() => print({ kind: 'records', records: filteredRecords })} className="action-button"><Printer size={14} /> Print term record</button></div>
                   </div>
@@ -678,7 +682,7 @@ export default function LessonPlansPage() {
 
 function RecordsList({ title, count, loading, children }: { title: string; count: number; loading: boolean; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="glass-card p-5">
       <div className="mb-4 flex items-center justify-between"><h2 className="font-bold text-[#0F172A]">{title}</h2><span className="text-xs text-slate-500">{count} record(s)</span></div>
       {loading ? <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500"><LoaderCircle size={17} className="animate-spin" /> Loading records…</div> : count ? <div className="space-y-3">{children}</div> : <p className="py-8 text-center text-sm text-slate-500">No matching records yet.</p>}
     </section>

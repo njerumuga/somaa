@@ -416,7 +416,7 @@ export default function WelfarePage() {
         </div>
       )}
 
-      <div className="mt-7 flex flex-wrap gap-2 border-b border-slate-200">
+      <div className="mt-7 flex flex-wrap gap-2 border-b border-white/70">
         {data?.canSickbay && (
           <button
             type="button"
@@ -439,7 +439,7 @@ export default function WelfarePage() {
 
       {tab === 'sickbay' && data?.canSickbay && (
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-          <form onSubmit={saveSickbay} className="h-fit rounded-xl border border-slate-200 bg-white p-5">
+          <form onSubmit={saveSickbay} className="h-fit glass-card p-5">
             <h2 className="text-lg font-bold text-[#0F172A]">Log a sickbay visit</h2>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -537,7 +537,7 @@ export default function WelfarePage() {
             </button>
           </form>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <section className="glass-card p-5">
             <h2 className="text-lg font-bold text-[#0F172A]">Recent visits</h2>
             <div className="mt-4 space-y-3">
               {data.sickbayLogs.length ? data.sickbayLogs.map((log) => {
@@ -600,7 +600,7 @@ export default function WelfarePage() {
 
       {tab === 'library' && data?.canLibrary && (
         <div className="mt-6 space-y-6">
-          <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <section className="glass-card p-5">
             <h2 className="text-lg font-bold text-[#0F172A]">Add a library title</h2>
             <form onSubmit={saveBook} className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <label className="text-sm font-medium text-slate-700">Title<input required maxLength={240} className={fieldClass} value={bookTitle} onChange={(event) => setBookTitle(event.target.value)} /></label>
@@ -614,7 +614,7 @@ export default function WelfarePage() {
           </section>
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-            <section className="rounded-xl border border-slate-200 bg-white p-5">
+            <section className="glass-card p-5">
               <h2 className="text-lg font-bold text-[#0F172A]">Issue a book</h2>
               <form onSubmit={issueBook} className="mt-4 space-y-4">
                 <div>
@@ -694,8 +694,8 @@ export default function WelfarePage() {
               </form>
             </section>
 
-            <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center">
+            <section className="glass-card overflow-hidden">
+              <div className="flex flex-col justify-between gap-3 border-b border-white/70 p-5 sm:flex-row sm:items-center">
                 <div>
                   <h2 className="text-lg font-bold text-[#0F172A]">Loans &amp; overdue tracking</h2>
                   <p className="mt-1 text-sm text-slate-500">Send instant WhatsApp or SMS overdue reminders to guardians.</p>
@@ -766,8 +766,8 @@ export default function WelfarePage() {
             </section>
           </div>
 
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center">
+          <section className="glass-card overflow-hidden">
+            <div className="flex flex-col justify-between gap-3 border-b border-white/70 p-5 sm:flex-row sm:items-center">
               <h2 className="text-lg font-bold text-[#0F172A]">Library inventory ({filteredInventoryBooks.length})</h2>
               <div className="relative w-full sm:w-72">
                 <Search size={15} className="pointer-events-none absolute left-3 top-3 text-slate-400" />
