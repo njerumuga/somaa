@@ -18,6 +18,7 @@ interface TeacherOption {
   id: string;
   full_name: string;
   role: string;
+  phone?: string | null;
 }
 
 interface ExtractedDraft {
@@ -101,6 +102,8 @@ export default function StudentsPage() {
   const [promoteSelectedIds, setPromoteSelectedIds] = useState<string[]>([]);
   const [promoting, setPromoting] = useState(false);
   const [assigningTeacherStreamId, setAssigningTeacherStreamId] = useState('');
+  const [myPhoneInput, setMyPhoneInput] = useState('');
+  const [savingMyPhone, setSavingMyPhone] = useState(false);
   const [leavingCertLearner, setLeavingCertLearner] = useState<LearnerRow | null>(null);
   const [leavingRemarks, setLeavingRemarks] = useState('Good conduct, disciplined, and cooperative throughout their stay at the school.');
 
@@ -112,6 +115,8 @@ export default function StudentsPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load student records.');
       setData(result);
+      const me = (result.teachers ?? []).find((t: TeacherOption) => t.id === result.userId);
+      if (me?.phone) setMyPhoneInput(me.phone);
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load student records.');
     } finally {
@@ -497,6 +502,30 @@ export default function StudentsPage() {
     }
   }
 
+  async function saveMyTeacherPhone(event: React.FormEvent) {
+    event.preventDefault();
+    if (!myPhoneInput.trim()) return;
+    setSavingMyPhone(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/dashboard/students/teacher-phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: myPhoneInput.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save your phone number.');
+      setMyPhoneInput(result.phone);
+      setNotice(`Your parent-contact phone number (${result.phone}) has been saved.`);
+      await loadData();
+    } catch (phoneErr: unknown) {
+      setError(phoneErr instanceof Error ? phoneErr.message : 'Could not save your phone number.');
+    } finally {
+      setSavingMyPhone(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -627,14 +656,30 @@ export default function StudentsPage() {
                         <option value="">No class teacher assigned</option>
                         {(data.teachers ?? []).map((t) => (
                           <option key={t.id} value={t.id}>
-                            Class Teacher: {t.full_name}
+                            Class Teacher: {t.full_name}{t.phone ? ` (${t.phone})` : ''}
                           </option>
                         ))}
                       </select>
                     ) : stream.class_teacher_id === data.userId ? (
-                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                        Your Class
-                      </span>
+                      <form onSubmit={saveMyTeacherPhone} className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                          Your Class
+                        </span>
+                        <input
+                          type="tel"
+                          placeholder="Your WhatsApp / Call no."
+                          value={myPhoneInput}
+                          onChange={(e) => setMyPhoneInput(e.target.value)}
+                          className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-[#065F46]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingMyPhone}
+                          className="rounded-lg bg-[#065F46] px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {savingMyPhone ? 'Saving…' : 'Save No.'}
+                        </button>
+                      </form>
                     ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

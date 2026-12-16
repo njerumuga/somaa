@@ -103,7 +103,7 @@ export async function GET() {
       .range(0, 4999),
     supabase
       .from('staff_profiles')
-      .select('id, full_name, role')
+      .select('id, full_name, role, phone')
       .eq('school_id', staff.schoolId)
       .eq('is_active', true)
       .in('role', ['teacher', 'principal', 'admin'])

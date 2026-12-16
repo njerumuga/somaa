@@ -37,6 +37,8 @@ export default function StaffPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState('');
+  const [editingPhoneId, setEditingPhoneId] = useState('');
+  const [editingPhoneValue, setEditingPhoneValue] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -87,7 +89,7 @@ export default function StaffPage() {
     }
   }
 
-  async function updateMember(member: StaffMember, changes: { role?: StaffMember['role']; is_active?: boolean }) {
+  async function updateMember(member: StaffMember, changes: { role?: StaffMember['role']; is_active?: boolean; phone?: string }) {
     setBusyId(member.id);
     setError('');
     setNotice('');
@@ -99,6 +101,7 @@ export default function StaffPage() {
           id: member.id,
           role: changes.role ?? member.role,
           isActive: changes.is_active ?? member.is_active,
+          ...(changes.phone !== undefined ? { phone: changes.phone } : {}),
         }),
       });
       const result = await response.json();
@@ -236,7 +239,50 @@ export default function StaffPage() {
                 {members.map((member) => (
                   <tr key={member.id}>
                     <td className="px-5 py-4"><p className="font-semibold text-slate-800">{member.full_name}</p><p className="text-xs text-slate-500">{member.email}</p></td>
-                    <td className="px-5 py-4 text-slate-600">{member.phone}</td>
+                    <td className="px-5 py-4 text-slate-600">
+                      {editingPhoneId === member.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="tel"
+                            className="w-36 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+                            value={editingPhoneValue}
+                            onChange={(e) => setEditingPhoneValue(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            disabled={busyId === member.id}
+                            onClick={async () => {
+                              await updateMember(member, { phone: editingPhoneValue.trim() });
+                              setEditingPhoneId('');
+                            }}
+                            className="rounded bg-[#065F46] px-2 py-1 text-xs font-semibold text-white"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPhoneId('')}
+                            className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span>{member.phone || '—'}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPhoneId(member.id);
+                              setEditingPhoneValue(member.phone || '');
+                            }}
+                            className="text-xs font-semibold text-[#065F46] hover:underline"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      )}
+                    </td>
                     <td className="px-5 py-4">
                       <select
                         aria-label={`Role for ${member.full_name}`}

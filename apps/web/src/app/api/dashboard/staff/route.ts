@@ -20,6 +20,7 @@ const updateSchema = z.object({
   id: z.string().uuid(),
   role: z.enum(['teacher', 'bursar', 'admin', 'principal', 'staff', 'nurse', 'librarian', 'gate', 'driver']),
   isActive: z.boolean(),
+  phone: z.string().trim().min(7).max(40).optional(),
 });
 
 export async function GET() {
@@ -184,7 +185,11 @@ export async function PATCH(request: Request) {
 
   const { error: profileError } = await supabase
     .from('staff_profiles')
-    .update({ role: parsed.data.role, is_active: parsed.data.isActive })
+    .update({
+      role: parsed.data.role,
+      is_active: parsed.data.isActive,
+      ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone } : {}),
+    })
     .eq('school_id', staff.schoolId)
     .eq('id', parsed.data.id);
   if (profileError) {

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { FileCheck2 } from 'lucide-react';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, CalendarCheck, Check, Copy, GraduationCap, LoaderCircle, MessageCircle, Smartphone, Wallet } from 'lucide-react';
+import { Building2, CalendarCheck, Check, Copy, GraduationCap, LoaderCircle, MessageCircle, Phone, Smartphone, UserCheck, Wallet } from 'lucide-react';
 import { AssessmentHub } from '../../../components/portal/assessment-hub';
 
 interface ChildOption {
@@ -22,6 +22,7 @@ interface ParentData {
     name: string;
     admissionNumber: string;
     grade: string;
+    classTeacher: null | { fullName: string; phone: string | null };
     school: { name: string; phone: string | null; email: string | null };
     term: string | null;
     invoice: null | { billed_amount: number; paid_amount: number; balance: number; status: string };
@@ -67,6 +68,19 @@ function buildCollectorWhatsAppUrl(schoolName: string, pickup: IssuedParentPicku
     `Present this code and your ID at the school gate.`,
   ].join('\n');
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+function buildClassTeacherWhatsAppUrl(
+  schoolName: string,
+  childName: string,
+  admissionNumber: string,
+  grade: string,
+  teacherPhone: string,
+): string {
+  const digits = teacherPhone.replace(/\D/g, '');
+  const intl = digits.startsWith('0') ? `254${digits.slice(1)}` : digits;
+  const text = `Hello Teacher, I am the parent/guardian of ${childName} (${admissionNumber}, ${grade}) at ${schoolName}.`;
+  return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
 }
 
 const money = (amount: number | string | null | undefined) =>
@@ -278,8 +292,51 @@ export default function ParentPortalPage() {
         ) : (
           <>
             <section className="print:hidden mt-5 rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="text-xl font-bold text-[#0F172A]">{data.selectedChild.name}</h2>
-              <p className="mt-1 text-sm text-slate-600">{data.selectedChild.school.name} · {data.selectedChild.grade} · Admission {data.selectedChild.admissionNumber}</p>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-xl font-bold text-[#0F172A]">{data.selectedChild.name}</h2>
+                  <p className="mt-1 text-sm text-slate-600">{data.selectedChild.school.name} · {data.selectedChild.grade} · Admission {data.selectedChild.admissionNumber}</p>
+                </div>
+                {data.selectedChild.classTeacher && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
+                        <UserCheck size={13} /> Class Teacher
+                      </p>
+                      <p className="text-sm font-bold text-slate-900">{data.selectedChild.classTeacher.fullName}</p>
+                      {data.selectedChild.classTeacher.phone ? (
+                        <p className="font-mono text-xs text-slate-600">{data.selectedChild.classTeacher.phone}</p>
+                      ) : (
+                        <p className="text-xs text-slate-500">Phone not listed yet</p>
+                      )}
+                    </div>
+                    {data.selectedChild.classTeacher.phone && (
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={`tel:${data.selectedChild.classTeacher.phone}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50"
+                        >
+                          <Phone size={14} className="text-[#065F46]" /> Call
+                        </a>
+                        <a
+                          href={buildClassTeacherWhatsAppUrl(
+                            data.selectedChild.school.name,
+                            data.selectedChild.name,
+                            data.selectedChild.admissionNumber,
+                            data.selectedChild.grade,
+                            data.selectedChild.classTeacher.phone,
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#1ebe5d]"
+                        >
+                          <MessageCircle size={14} /> WhatsApp
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </section>
 
             <AssessmentHub role="parent" />

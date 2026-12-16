@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     selected.stream_id
       ? supabase
           .from('streams')
-          .select('grade_level, stream_name')
+          .select('grade_level, stream_name, class_teacher_id')
           .eq('school_id', selected.school_id)
           .eq('id', selected.stream_id)
           .maybeSingle()
@@ -72,7 +72,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Could not load current school details.' }, { status: 500 });
   }
 
-  const [invoiceResult, assessmentsResult, attendanceResult, schoolResult, gatewayResult] = await Promise.all([
+  const [invoiceResult, assessmentsResult, attendanceResult, schoolResult, gatewayResult, classTeacherResult] = await Promise.all([
     termResult.data
       ? supabase
           .from('fee_invoices')
@@ -106,6 +106,15 @@ export async function GET(request: Request) {
       .select('mpesa_collection_mode, mpesa_business_type, mpesa_shortcode, bank_name, bank_branch, bank_paybill, bank_account_number, bank_account_name')
       .eq('school_id', selected.school_id)
       .maybeSingle(),
+    streamResult.data?.class_teacher_id
+      ? supabase
+          .from('staff_profiles')
+          .select('full_name, phone')
+          .eq('school_id', selected.school_id)
+          .eq('id', streamResult.data.class_teacher_id)
+          .eq('is_active', true)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
   const failed = invoiceResult.error ?? assessmentsResult.error ?? attendanceResult.error ?? schoolResult.error ?? gatewayResult.error;
   if (failed) {
@@ -135,6 +144,9 @@ export async function GET(request: Request) {
       name: `${selected.first_name} ${selected.last_name}`,
       admissionNumber: selected.admission_number,
       grade: streamResult.data ? `${streamResult.data.grade_level} · ${streamResult.data.stream_name}` : '—',
+      classTeacher: classTeacherResult.data
+        ? { fullName: classTeacherResult.data.full_name, phone: classTeacherResult.data.phone }
+        : null,
       school: schoolResult.data,
       term: termResult.data ? `Term ${termResult.data.term_number}, ${termResult.data.academic_year}` : null,
       invoice: invoiceResult.data,
